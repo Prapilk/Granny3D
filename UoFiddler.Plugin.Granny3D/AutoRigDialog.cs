@@ -3580,6 +3580,15 @@ namespace UoFiddler.Plugin.Granny3D
         {
             if (string.IsNullOrEmpty(boneName)) return string.Empty;
 
+            // Jaw & Tail (Ratman, Lizardman, Dragons, etc.)
+            if (boneName.Equals("Jaw_Upper", StringComparison.OrdinalIgnoreCase)) return "Mâchoire Supérieure [Jaw_Upper]";
+            if (boneName.Equals("Jaw_Lower", StringComparison.OrdinalIgnoreCase)) return "Mâchoire Inférieure [Jaw_Lower]";
+            if (boneName.Equals("Bip01 Tail", StringComparison.OrdinalIgnoreCase)) return "Queue - Base [Bip01 Tail]";
+            if (boneName.Equals("Bip01 Tail1", StringComparison.OrdinalIgnoreCase)) return "Queue - Segment 1 [Bip01 Tail1]";
+            if (boneName.Equals("Bip01 Tail2", StringComparison.OrdinalIgnoreCase)) return "Queue - Segment 2 [Bip01 Tail2]";
+            if (boneName.Equals("Bip01 Tail3", StringComparison.OrdinalIgnoreCase)) return "Queue - Segment 3 [Bip01 Tail3]";
+            if (boneName.Equals("Bip01 Tail4", StringComparison.OrdinalIgnoreCase)) return "Queue - Segment 4 [Bip01 Tail4]";
+
             // Wings (Daemon, Gargoyle, Dragon, etc.)
             if (boneName.Contains("MainWing", StringComparison.OrdinalIgnoreCase) || boneName.Contains("Wing", StringComparison.OrdinalIgnoreCase))
             {
@@ -3845,13 +3854,47 @@ namespace UoFiddler.Plugin.Granny3D
             _hasImportedRig = true;
             if (chkForceAutoSkin != null) chkForceAutoSkin.Checked = false;
 
-            // Est-ce un squelette bipède humain classique (43 os ou doigts humains) ?
-            bool isHumanBiped = (bones.Count == 43 || (bones.Count >= 20 && bones.Any(b => b.Name.IndexOf("Finger1", StringComparison.OrdinalIgnoreCase) >= 0))) &&
-                                bones.Any(b => b.Name.IndexOf("Bip01", StringComparison.OrdinalIgnoreCase) >= 0);
+            // Détection stricte créature vs humain :
+            // Les monstres UO (Ratman, Orc, Gargouille, Démon, Lézard...) ont souvent Bip01 et Finger1,
+            // mais ce sont des créatures qui possèdent leurs propres os (Queue, Mâchoire, Ailes, etc.)
+            // et leurs propres animations. Ne JAMAIS les forcer en H_Male !
+            bool isCreatureModel = false;
+            if (!string.IsNullOrEmpty(modelPathHint))
+            {
+                if (modelPathHint.IndexOf("Monsters", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    modelPathHint.IndexOf("Animals", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    modelPathHint.IndexOf("SeaCreatures", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    modelPathHint.IndexOf("Rat_Race", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    modelPathHint.IndexOf("Ratman", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    modelPathHint.IndexOf("Lizard", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    modelPathHint.IndexOf("Gargoyle", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    modelPathHint.IndexOf("Orc", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    isCreatureModel = true;
+                }
+            }
 
-            // Une cr\u00e9ature en grandes unit\u00e9s (Dryad, Changeling...) a un Bip01 et des doigts mais n'est PAS
-            // le squelette humain (\u00e9chelle ~1.75) : la traiter comme humaine charge H_Male comme r\u00e9f\u00e9rence
-            // \u00e0 la mauvaise \u00e9chelle, avec les mauvaises actions.
+            if (bones.Any(b => !string.IsNullOrEmpty(b.Name) && b.Name.StartsWith("master_", StringComparison.OrdinalIgnoreCase) &&
+                               !b.Name.Equals("master_h_male", StringComparison.OrdinalIgnoreCase) &&
+                               !b.Name.Equals("master_h_female", StringComparison.OrdinalIgnoreCase)))
+            {
+                isCreatureModel = true;
+            }
+
+            if (bones.Any(b => !string.IsNullOrEmpty(b.Name) &&
+                               (b.Name.StartsWith("Jaw_", StringComparison.OrdinalIgnoreCase) ||
+                                (b.Name.IndexOf("Tail", StringComparison.OrdinalIgnoreCase) >= 0 && b.Name.IndexOf("Ponytail", StringComparison.OrdinalIgnoreCase) < 0) ||
+                                b.Name.IndexOf("Wing", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                b.Name.IndexOf("Tentacle", StringComparison.OrdinalIgnoreCase) >= 0)))
+            {
+                isCreatureModel = true;
+            }
+
+            // Est-ce un squelette bipède humain classique (43 os UO ou avatar Mixamo pur) ?
+            bool isHumanBiped = !isCreatureModel &&
+                                (bones.Count == 43 || (bones.Count >= 20 && bones.Any(b => b.Name.IndexOf("Finger1", StringComparison.OrdinalIgnoreCase) >= 0))) &&
+                                bones.Any(b => b.Name.IndexOf("Bip01", StringComparison.OrdinalIgnoreCase) >= 0 || b.Name.IndexOf("mixamorig", StringComparison.OrdinalIgnoreCase) >= 0);
+
             if (isHumanBiped && GetBonesExtent(bones) > 20f)
                 isHumanBiped = false;
 
@@ -4158,6 +4201,45 @@ namespace UoFiddler.Plugin.Granny3D
                         }
                     }
                     catch { }
+                }
+
+                // Si la créature possède un squelette bipède (Bip01), ajouter également toutes les actions humaines compatibles !
+                var activeBones = _previewModel?.Bones ?? _refBones;
+                if (activeBones != null && activeBones.Any(b => b.Name.IndexOf("Bip01", StringComparison.OrdinalIgnoreCase) >= 0))
+                {
+                    string humansDir = Path.Combine(_basePath, "Humans");
+                    if (!Directory.Exists(humansDir)) humansDir = Path.Combine(Granny3DControl.BasePath, "Humans");
+                    if (Directory.Exists(humansDir))
+                    {
+                        try
+                        {
+                            var hFiles = Directory.GetFiles(humansDir, "*.grn")
+                                .Select(Path.GetFileName)
+                                .Where(fn => fn != null &&
+                                             !fn.EndsWith("_Lod2.grn", StringComparison.OrdinalIgnoreCase) &&
+                                             !fn.EndsWith("_Lod1.grn", StringComparison.OrdinalIgnoreCase) &&
+                                             !fn.EndsWith("_Lod0.grn", StringComparison.OrdinalIgnoreCase) &&
+                                             !fn.StartsWith("Character_", StringComparison.OrdinalIgnoreCase) &&
+                                             !fn.StartsWith("Counselor_", StringComparison.OrdinalIgnoreCase) &&
+                                             !fn.StartsWith("Dawn_Girl_", StringComparison.OrdinalIgnoreCase) &&
+                                             !fn.StartsWith("H_Male_Lod", StringComparison.OrdinalIgnoreCase) &&
+                                             !fn.StartsWith("H_Female_Lod", StringComparison.OrdinalIgnoreCase))
+                                .OrderBy(fn => fn)
+                                .ToList();
+
+                            foreach (var f in hFiles)
+                            {
+                                bool hasFingers = HasFingerMotionAnim(f);
+                                string displayName = hasFingers ? $"🚶 [Humain UO] {f} [Doigts animés]" : $"🚶 [Humain UO] {f}";
+                                cbAnimTest.Items.Add(new AnimTestItem
+                                {
+                                    DisplayName = displayName,
+                                    FilePath = Path.Combine(humansDir, f)
+                                });
+                            }
+                        }
+                        catch { }
+                    }
                 }
             }
 
@@ -6342,7 +6424,8 @@ namespace UoFiddler.Plugin.Granny3D
                 var meshWithBones = meshes.OrderByDescending(m => m.Bones?.Count ?? 0).FirstOrDefault(m => m.Bones != null && m.Bones.Count > 0);
                 if (meshWithBones != null && meshWithBones.Bones.Count > 0)
                 {
-                    ApplyExistingRig(meshWithBones.Bones, _currentModelPath);
+                    string pathHint = !string.IsNullOrEmpty(_currentModelPath) ? _currentModelPath : meshWithBones.SourcePath;
+                    ApplyExistingRig(meshWithBones.Bones, pathHint);
                 }
                 else if (_refBones == null || _refBones.Count == 0)
                 {
@@ -6377,6 +6460,10 @@ namespace UoFiddler.Plugin.Granny3D
                                         if (masterId >= 0)
                                         {
                                             remapped.Add(new VertexInfluence { BoneId = masterId, Weight = inf.Weight });
+                                        }
+                                        else if (inf.BoneId < _refBones.Count)
+                                        {
+                                            remapped.Add(inf);
                                         }
                                     }
                                 }
@@ -6603,6 +6690,8 @@ namespace UoFiddler.Plugin.Granny3D
                         if (parser.Bones != null && parser.Bones.Count > 0)
                         {
                             ApplyExistingRig(parser.Bones, filePath);
+                            if (_refBones == null || _refBones.Count == 0)
+                                _refBones = new List<GrannyBone>(parser.Bones);
                         }
                         else if (_refBones == null || _refBones.Count == 0)
                         {
@@ -6615,7 +6704,7 @@ namespace UoFiddler.Plugin.Granny3D
                             for (int pb = 0; pb < parser.Bones.Count; pb++)
                             {
                                 int rIdx = _refBones.FindIndex(rb => string.Equals(rb.Name, parser.Bones[pb].Name, StringComparison.OrdinalIgnoreCase));
-                                boneRemap[pb] = rIdx >= 0 ? rIdx : pb;
+                                boneRemap[pb] = rIdx >= 0 ? rIdx : (pb < _refBones.Count ? pb : 0);
                             }
                         }
 
@@ -6710,14 +6799,15 @@ namespace UoFiddler.Plugin.Granny3D
                                             $"Meshs ({_rawParts.Count}) : {partNames}\n" +
                                             $"Sommets : {totalVerts:N0} | Faces : {totalFaces:N0} (Granny UO)";
 
+                        var bonesToUse = (_refBones != null && _refBones.Count > 0) ? _refBones : parser.Bones;
                         _previewModel = new GrannyModelFile
                         {
                             Name = Path.GetFileNameWithoutExtension(filePath),
                             Bones = new List<GrannyBone>()
                         };
-                        for (int i = 0; i < _refBones.Count; i++)
+                        for (int i = 0; i < bonesToUse.Count; i++)
                         {
-                            var b = _refBones[i];
+                            var b = bonesToUse[i];
                             _previewModel.Bones.Add(new GrannyBone
                             {
                                 Id = i,
