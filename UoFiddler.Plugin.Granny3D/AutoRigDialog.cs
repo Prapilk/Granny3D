@@ -86,6 +86,8 @@ namespace UoFiddler.Plugin.Granny3D
         private ComboBox cbAnimTest = null!;
         private Button btnPlayAnim = null!;
         private Button btnStopAnim = null!;
+        private Button btnPoseHumanTPose = null!;
+        private Button btnFreezeAnimPose = null!;
         private TrackBar tbAnimScrub = null!;
         private Button btnValidate = null!;
         private TrackBar tbFingerFlex = null!;
@@ -1676,7 +1678,7 @@ namespace UoFiddler.Plugin.Granny3D
             {
                 Text = Localization.Tr("rig_grp_anim", "5. Prévisualisation en Direct (Test Animation UO)"),
                 Dock = DockStyle.Top,
-                Height = 220,
+                Height = 265,
                 ForeColor = Color.MediumOrchid,
                 Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
                 Padding = new Padding(10)
@@ -1708,9 +1710,9 @@ namespace UoFiddler.Plugin.Granny3D
 
             btnStopAnim = new Button
             {
-                Text = Localization.Tr("rig_btn_stop_anim", "⏹ T-Pose"),
+                Text = Localization.Tr("rig_btn_stop_anim", "⏹ Pose Repos"),
                 Location = new Point(152, 4),
-                Width = 95,
+                Width = 110,
                 Height = 28,
                 BackColor = Color.FromArgb(48, 48, 52),
                 ForeColor = Color.Gainsboro,
@@ -1722,8 +1724,8 @@ namespace UoFiddler.Plugin.Granny3D
             var btnVictoryAnim = new Button
             {
                 Text = Localization.Tr("rig_btn_victory", "✨ Test Doigts (Victoire)"),
-                Location = new Point(254, 4),
-                Width = 220,
+                Location = new Point(268, 4),
+                Width = 200,
                 Height = 28,
                 BackColor = Color.FromArgb(30, 115, 80),
                 ForeColor = Color.White,
@@ -1748,7 +1750,7 @@ namespace UoFiddler.Plugin.Granny3D
             var btnImportAnim = new Button
             {
                 Text = Localization.Tr("rig_btn_import_action", "📂 Importer Action..."),
-                Location = new Point(480, 4),
+                Location = new Point(474, 4),
                 Width = 160,
                 Height = 28,
                 BackColor = Color.FromArgb(40, 80, 130),
@@ -1762,6 +1764,37 @@ namespace UoFiddler.Plugin.Granny3D
             pnlAnimBtns.Controls.Add(btnStopAnim);
             pnlAnimBtns.Controls.Add(btnVictoryAnim);
             pnlAnimBtns.Controls.Add(btnImportAnim);
+
+            // Panneau Poser en T-Pose & Figer la Pose
+            var pnlTPoseBtns = new Panel { Dock = DockStyle.Top, Height = 36, Padding = new Padding(0, 4, 0, 4) };
+            btnPoseHumanTPose = new Button
+            {
+                Text = Localization.Tr("rig_btn_pose_tpose", "🧍 Poser en T-Pose Humaine"),
+                Location = new Point(0, 4),
+                Width = 230,
+                Height = 28,
+                BackColor = Color.FromArgb(35, 100, 150),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold)
+            };
+            btnPoseHumanTPose.Click += (s, e) => ApplyHumanTPose();
+
+            btnFreezeAnimPose = new Button
+            {
+                Text = Localization.Tr("rig_btn_freeze_anim_pose", "📸 Figer la pose actuelle comme base"),
+                Location = new Point(238, 4),
+                Width = 270,
+                Height = 28,
+                BackColor = Color.FromArgb(120, 65, 150),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold)
+            };
+            btnFreezeAnimPose.Click += (s, e) => FreezeCurrentAnimatedPose();
+
+            pnlTPoseBtns.Controls.Add(btnPoseHumanTPose);
+            pnlTPoseBtns.Controls.Add(btnFreezeAnimPose);
 
             // Finger Flex Test Panel (interactive slider & quick buttons)
             var pnlFingerFlex = new Panel { Dock = DockStyle.Top, Height = 62, Padding = new Padding(0, 4, 0, 0) };
@@ -1855,6 +1888,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             grpAnim.Controls.Add(tbAnimScrub);
             grpAnim.Controls.Add(pnlFingerFlex);
+            grpAnim.Controls.Add(pnlTPoseBtns);
             grpAnim.Controls.Add(pnlAnimBtns);
             grpAnim.Controls.Add(cbAnimTest);
 
@@ -4047,6 +4081,17 @@ namespace UoFiddler.Plugin.Granny3D
         {
             cbAnimTest.Items.Clear();
 
+            // 0. T-Pose Humaine de référence (H_Male)
+            var tposeAnim = CreateHumanTPoseAnimation();
+            if (tposeAnim != null)
+            {
+                cbAnimTest.Items.Add(new AnimTestItem
+                {
+                    DisplayName = "🧍 [Pose de référence] T-Pose Humaine (H_Male)",
+                    PreloadedAnim = tposeAnim
+                });
+            }
+
             // 1. Current active animation from UoFiddler preview if available
             if (_activeSceneAnim != null)
             {
@@ -4478,6 +4523,261 @@ namespace UoFiddler.Plugin.Granny3D
             // Re-upload rest pose interleaved buffer
             if (_interleaved != null) UploadMeshToGl();
             glControl.Invalidate();
+        }
+
+        private GrannyAnimation? CreateHumanTPoseAnimation()
+        {
+            string? maleRef = null;
+            string p1 = Path.Combine(_basePath, "Humans", "H_Male_Lod2.grn");
+            string p2 = Path.Combine(Granny3DControl.BasePath ?? "", "Humans", "H_Male_Lod2.grn");
+            string p3 = @"d:\Games\sphere\PROGRAMMES\3D_UO\Models\Humans\H_Male_Lod2.grn";
+            string p4 = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "H_Male_Lod2.grn");
+            if (File.Exists(p1)) maleRef = p1;
+            else if (File.Exists(p2)) maleRef = p2;
+            else if (File.Exists(p3)) maleRef = p3;
+            else if (File.Exists(p4)) maleRef = p4;
+
+            if (string.IsNullOrEmpty(maleRef) || !File.Exists(maleRef)) return null;
+
+            var humanBones = LoadBonesFromFile(maleRef);
+            if (humanBones == null || humanBones.Count == 0) return null;
+
+            var targetBones = (_previewModel != null && _previewModel.Bones.Count > 0) ? _previewModel.Bones : _refBones;
+            if (targetBones == null || targetBones.Count == 0) return null;
+
+            var anim = new GrannyAnimation
+            {
+                Name = "T-Pose Humaine (H_Male)",
+                Duration = 0.1f,
+                Tracks = new List<GrannyTrack>()
+            };
+
+            foreach (var b in targetBones)
+            {
+                var hb = humanBones.FirstOrDefault(h => h.Name.Equals(b.Name, StringComparison.OrdinalIgnoreCase));
+                OpenTK.Mathematics.Quaternion rot = (hb != null) ? hb.LocalRotation : b.LocalRotation;
+                Vector3 pos = b.LocalPosition;
+
+                anim.Tracks.Add(new GrannyTrack
+                {
+                    Name = b.Name,
+                    Rot = new[] { rot },
+                    Pos = new[] { pos }
+                });
+            }
+
+            anim.TracksByName = anim.Tracks.ToDictionary(t => t.Name, t => t, StringComparer.OrdinalIgnoreCase);
+            return anim;
+        }
+
+        private void ApplyHumanTPose()
+        {
+            EnsurePreviewModel();
+            if (_previewModel == null || _previewModel.Bones.Count == 0) return;
+
+            var anim = CreateHumanTPoseAnimation();
+            if (anim == null)
+            {
+                MessageBox.Show("Impossible de charger le squelette de référence H_Male pour la T-Pose.", "T-Pose Humaine", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            _testAnim = anim;
+            _isPlayingAnim = false;
+            _isAnimTesting = true;
+            _animTimer?.Stop();
+            btnPlayAnim.Text = "▶ Lancer le Test";
+            btnPlayAnim.BackColor = Color.FromArgb(80, 40, 110);
+            _animTime = 0f;
+            tbAnimScrub.Value = 0;
+
+            ApplyAnimationPose(0f);
+            glControl.Invalidate();
+
+            if (lblFingerFlex != null)
+            {
+                lblFingerFlex.Text = "🧍 Modèle posé en T-Pose Humaine (H_Male) ! Cliquez sur '📸 Figer la pose' pour enregistrer.";
+            }
+        }
+
+        private void FreezeCurrentAnimatedPose()
+        {
+            if (_animBaseVertices == null || _boneWorldMatrices == null || _previewModel == null || _previewModel.Bones.Count == 0)
+            {
+                MessageBox.Show("Aucune pose animée n'est active actuellement.\n\nVeuillez d'abord cliquer sur '🧍 Poser en T-Pose Humaine' ou lancer/pauser une animation UO.", "Figer la pose", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            var res = MessageBox.Show(
+                "Voulez-vous figer la pose actuelle comme NOUVELLE pose de repos permanente du modèle ?\n\n" +
+                "• La géométrie déformée deviendra la géométrie de repos permanente du modèle.\n" +
+                "• Les matrices de liaison (InverseBindMatrix) de tous les os seront recalculées sur cette pose.\n" +
+                "• Les marqueurs de squelette seront mis à jour sur leurs nouvelles positions.\n" +
+                "• Les os spécifiques (queue, mâchoire, etc.) conservent leurs attaches naturelles.\n\n" +
+                "Continuer ?",
+                "📸 Figer la pose",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question);
+            if (res != DialogResult.Yes) return;
+
+            PushUndoState("Figer la pose animée comme pose de repos");
+
+            int nb = _previewModel.Bones.Count;
+
+            // 1. Appliquer les sommets déformés comme nouvelle géométrie de base
+            _baseVertices = (Vector3[])_animBaseVertices.Clone();
+
+            // 2. Mettre à jour les parts du modèle
+            if (_modelParts != null && _modelParts.Count > 0)
+            {
+                int vOffset = 0;
+                foreach (var part in _modelParts)
+                {
+                    int pCount = part.Vertices.Length;
+                    if (vOffset + pCount <= _baseVertices.Length)
+                    {
+                        var newPartVerts = new Vector3[pCount];
+                        Array.Copy(_baseVertices, vOffset, newPartVerts, 0, pCount);
+                        part.Vertices = newPartVerts;
+
+                        if (part.Indices != null && part.Indices.Length >= 3)
+                        {
+                            part.Normals = ComputeNormals(newPartVerts, part.Indices);
+                        }
+                    }
+                    vOffset += pCount;
+                }
+
+                var allNorms = new List<Vector3>();
+                foreach (var p in _modelParts)
+                {
+                    if (p.Normals != null) allNorms.AddRange(p.Normals);
+                    else allNorms.AddRange(Enumerable.Repeat(Vector3.UnitZ, p.Vertices.Length));
+                }
+                _baseNormals = allNorms.ToArray();
+            }
+            else if (_indices != null && _indices.Length >= 3)
+            {
+                _baseNormals = ComputeNormals(_baseVertices, _indices);
+            }
+
+            // 3. Mettre à jour les os du modèle et les marqueurs sur _boneWorldMatrices
+            for (int i = 0; i < nb; i++)
+            {
+                var w = _boneWorldMatrices[i];
+                if (i < _markers.Count)
+                {
+                    _markers[i].Position = w.Row3.Xyz;
+                    _markers[i].RotationDegrees = Vector3.Zero;
+                    _markers[i].IsSnapped = false;
+                }
+
+                if (Math.Abs(w.Determinant) > 1e-5f)
+                    _previewModel.Bones[i].InverseBindMatrix = Matrix4.Invert(w);
+
+                int p = GetParentIndex(_previewModel.Bones, i);
+                if (p >= 0 && p < nb && p != i)
+                {
+                    var wp = _boneWorldMatrices[p];
+                    if (Math.Abs(wp.Determinant) > 1e-5f)
+                    {
+                        Matrix4 localMat = w * Matrix4.Invert(wp);
+                        _previewModel.Bones[i].LocalPosition = localMat.Row3.Xyz;
+                        _previewModel.Bones[i].LocalRotation = localMat.ExtractRotation();
+                    }
+                    else
+                    {
+                        _previewModel.Bones[i].LocalPosition = w.Row3.Xyz;
+                        _previewModel.Bones[i].LocalRotation = w.ExtractRotation();
+                    }
+                }
+                else
+                {
+                    _previewModel.Bones[i].LocalPosition = w.Row3.Xyz;
+                    _previewModel.Bones[i].LocalRotation = w.ExtractRotation();
+                }
+
+                if (_refBones != null && i < _refBones.Count && string.Equals(_refBones[i].Name, _previewModel.Bones[i].Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    _refBones[i].LocalPosition = _previewModel.Bones[i].LocalPosition;
+                    _refBones[i].LocalRotation = _previewModel.Bones[i].LocalRotation;
+                    _refBones[i].InverseBindMatrix = _previewModel.Bones[i].InverseBindMatrix;
+                }
+            }
+
+            // 4. Capturer le nouveau snapshot de repos
+            _unadaptedBaseVertices = (Vector3[])_baseVertices.Clone();
+            _unadaptedBaseNormals = _baseNormals != null ? (Vector3[])_baseNormals.Clone() : null;
+            _sourceMarkerPositions = _markers.Select(m => m.Position).ToArray();
+
+            _sourceBoneWorld = new Matrix4[nb];
+            _sourceInvBind = new Matrix4[nb];
+            for (int i = 0; i < nb; i++)
+            {
+                _sourceInvBind[i] = _previewModel.Bones[i].InverseBindMatrix;
+                if (Math.Abs(_sourceInvBind[i].Determinant) > 1e-5f)
+                    _sourceBoneWorld[i] = Matrix4.Invert(_sourceInvBind[i]);
+                else
+                    _sourceBoneWorld[i] = Matrix4.Identity;
+            }
+
+            // 5. Arrêter le mode d'animation et réinitialiser les buffers animés
+            _isPlayingAnim = false;
+            _isAnimTesting = false;
+            _animTimer?.Stop();
+            btnPlayAnim.Text = "▶ Lancer le Test";
+            btnPlayAnim.BackColor = Color.FromArgb(80, 40, 110);
+            _animTime = 0f;
+            tbAnimScrub.Value = 0;
+            _boneWorldMatrices = null;
+            _animBaseVertices = null;
+
+            // 6. Ré-uploader le maillage au repos dans les buffers OpenGL
+            UploadMeshToGl();
+            UpdateNudValues();
+            glControl.Invalidate();
+
+            if (lblFingerFlex != null)
+            {
+                lblFingerFlex.Text = "✅ Pose de repos figée avec succès en T-Pose permanente !";
+            }
+
+            MessageBox.Show(
+                "✅ Pose figée avec succès !\n\n" +
+                "Le modèle est maintenant dans sa nouvelle posture de repos permanente.\n" +
+                "Tous les os ont été recalibrés. Vous pouvez ajuster les os restants (mâchoire, queue) à votre convenance.",
+                "Pose figée",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+
+        private static Vector3[] ComputeNormals(Vector3[] verts, int[] indices)
+        {
+            var normals = new Vector3[verts.Length];
+            for (int i = 0; i < indices.Length - 2; i += 3)
+            {
+                int i0 = indices[i];
+                int i1 = indices[i + 1];
+                int i2 = indices[i + 2];
+                if (i0 < verts.Length && i1 < verts.Length && i2 < verts.Length)
+                {
+                    Vector3 v0 = verts[i0];
+                    Vector3 v1 = verts[i1];
+                    Vector3 v2 = verts[i2];
+                    Vector3 faceNormal = Vector3.Cross(v1 - v0, v2 - v0);
+                    normals[i0] += faceNormal;
+                    normals[i1] += faceNormal;
+                    normals[i2] += faceNormal;
+                }
+            }
+            for (int i = 0; i < normals.Length; i++)
+            {
+                if (normals[i].LengthSquared > 1e-6f)
+                    normals[i].Normalize();
+                else
+                    normals[i] = Vector3.UnitZ;
+            }
+            return normals;
         }
 
         private static int GetParentIndex(IList<GrannyBone> bones, int i)
