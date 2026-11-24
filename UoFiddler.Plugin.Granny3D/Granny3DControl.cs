@@ -4592,7 +4592,9 @@ namespace UoFiddler.Plugin.Granny3D
 
                     BuildCornerData(lm);
                     SetupMeshVBO(lm);
-                    lm.TextureId = !string.IsNullOrEmpty(part.TextureName) ? TryLoadTexture(path, part.TextureName, out lm.TextureFilePath) : -1;
+                    lm.TextureId = !string.IsNullOrEmpty(part.TextureName)
+                        ? TryLoadTexture(path, part.TextureName, out lm.TextureFilePath)
+                        : TryLoadTexture(path, null, out lm.TextureFilePath);
                     lm.HasTexture = lm.TextureId > 0;
                     lm.BaseTextureId = lm.TextureId;
                     lm.BaseMeshColor = lm.MeshColor;
@@ -7635,7 +7637,9 @@ namespace UoFiddler.Plugin.Granny3D
 
                 BuildCornerData(lm);
                 SetupMeshVBO(lm);
-                lm.TextureId = !string.IsNullOrEmpty(part.TextureName) ? TryLoadTexture(path, part.TextureName, out lm.TextureFilePath) : -1;
+                lm.TextureId = !string.IsNullOrEmpty(part.TextureName)
+                    ? TryLoadTexture(path, part.TextureName, out lm.TextureFilePath)
+                    : TryLoadTexture(path, null, out lm.TextureFilePath);
                 lm.HasTexture = lm.TextureId > 0;
                 lm.BaseTextureId = lm.TextureId;
                 lm.BaseMeshColor = lm.MeshColor;

@@ -6844,7 +6844,7 @@ namespace UoFiddler.Plugin.Granny3D
                         Name = !string.IsNullOrEmpty(lm.Name) ? lm.Name : $"Mesh_{_rawParts.Count + 1}",
                         MaterialName = string.Empty,
                         Color = lm.MeshColor,
-                        TextureName = lm.TextureName ?? string.Empty,
+                        TextureName = !string.IsNullOrEmpty(lm.TextureName) ? lm.TextureName : (!string.IsNullOrEmpty(lm.TextureFilePath) ? Path.GetFileName(lm.TextureFilePath) : (_textureName ?? string.Empty)),
                         RawVertices = vList.ToArray(),
                         RawNormals = nList.ToArray(),
                         UVs = uList.ToArray(),
@@ -6863,7 +6863,16 @@ namespace UoFiddler.Plugin.Granny3D
                 {
                     _currentModelPath = meshes.FirstOrDefault(m => !string.IsNullOrEmpty(m.SourcePath))?.SourcePath;
                 }
-                _textureName = meshes.FirstOrDefault(m => !string.IsNullOrEmpty(m.TextureName))?.TextureName;
+                string? liveTex = meshes.FirstOrDefault(m => !string.IsNullOrEmpty(m.TextureFilePath))?.TextureFilePath
+                                  ?? meshes.FirstOrDefault(m => !string.IsNullOrEmpty(m.TextureName))?.TextureName;
+                if (!string.IsNullOrEmpty(liveTex))
+                {
+                    _textureName = Path.GetFileName(liveTex);
+                }
+                else
+                {
+                    _textureName = meshes.FirstOrDefault(m => !string.IsNullOrEmpty(m.TextureName))?.TextureName;
+                }
                 string fn = !string.IsNullOrEmpty(_currentModelPath) ? Path.GetFileName(_currentModelPath) : "Scène UOFiddler active";
 
                 string partNames = string.Join(", ", _rawParts.Take(4).Select(p => p.Name));
@@ -7008,6 +7017,20 @@ namespace UoFiddler.Plugin.Granny3D
                             }
                         }
 
+                        string? grnTex = parser.TextureName;
+                        if (string.IsNullOrEmpty(grnTex))
+                        {
+                            string creature = Granny3DControl.DeriveCreature(Path.GetFileNameWithoutExtension(filePath));
+                            string mapsPath = Path.Combine(_basePath, "Maps");
+                            if (!Directory.Exists(mapsPath)) mapsPath = Granny3DControl.MapsPath;
+                            if (Directory.Exists(mapsPath))
+                            {
+                                string tga = Path.Combine(mapsPath, creature + ".tga");
+                                if (File.Exists(tga)) grnTex = Path.GetFileName(tga);
+                            }
+                        }
+                        _textureName = grnTex;
+
                         _rawParts.Clear();
                         int totalVerts = 0;
                         int totalFaces = 0;
@@ -7076,7 +7099,7 @@ namespace UoFiddler.Plugin.Granny3D
                                 Name = $"Mesh_{_rawParts.Count + 1}",
                                 MaterialName = string.Empty,
                                 Color = new Vector3(0.72f, 0.66f, 0.55f),
-                                TextureName = parser.TextureName ?? string.Empty,
+                                TextureName = _textureName ?? string.Empty,
                                 RawVertices = vList.ToArray(),
                                 RawNormals = Enumerable.Repeat(Vector3.UnitZ, vList.Count).ToArray(),
                                 UVs = uList.ToArray(),
@@ -7870,6 +7893,41 @@ namespace UoFiddler.Plugin.Granny3D
                 string charPath = Path.Combine(_outFolder, charName + GrannyModelFile.Extension);
 
                 model.Name = charName;
+
+                // S'assurer que les textures des parts sont renseignées et copiées dans _outFolder
+                foreach (var part in model.Parts)
+                {
+                    if (string.IsNullOrEmpty(part.TextureName) && !string.IsNullOrEmpty(_textureName))
+                    {
+                        part.TextureName = _textureName;
+                    }
+                    else if (string.IsNullOrEmpty(part.TextureName) && !string.IsNullOrEmpty(_currentModelPath))
+                    {
+                        string creature = Granny3DControl.DeriveCreature(Path.GetFileNameWithoutExtension(_currentModelPath));
+                        string mapsPath = Path.Combine(_basePath, "Maps");
+                        if (!Directory.Exists(mapsPath)) mapsPath = Granny3DControl.MapsPath;
+                        if (Directory.Exists(mapsPath))
+                        {
+                            string tga = Path.Combine(mapsPath, creature + ".tga");
+                            if (File.Exists(tga)) part.TextureName = Path.GetFileName(tga);
+                        }
+                    }
+
+                    if (!string.IsNullOrEmpty(part.TextureName))
+                    {
+                        string destTexPath = Path.Combine(_outFolder, part.TextureName);
+                        if (!File.Exists(destTexPath))
+                        {
+                            string mapsPath = Path.Combine(_basePath, "Maps");
+                            if (!Directory.Exists(mapsPath)) mapsPath = Granny3DControl.MapsPath;
+                            string srcTga = Path.Combine(mapsPath, part.TextureName);
+                            if (File.Exists(srcTga))
+                            {
+                                try { File.Copy(srcTga, destTexPath, true); } catch { }
+                            }
+                        }
+                    }
+                }
 
                 if (!GrannyModelFile.Save(model, charPath))
                 {
