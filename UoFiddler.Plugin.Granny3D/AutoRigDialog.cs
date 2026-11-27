@@ -6933,6 +6933,20 @@ namespace UoFiddler.Plugin.Granny3D
                     var model = GrannyModelFile.Load(filePath);
                     if (model != null && model.Parts.Count > 0)
                     {
+                        string? grnTex = parser.TextureName;
+                        if (string.IsNullOrEmpty(grnTex))
+                        {
+                            string creature = Granny3DControl.DeriveCreature(Path.GetFileNameWithoutExtension(filePath));
+                            string mapsPath = Path.Combine(_basePath, "Maps");
+                            if (!Directory.Exists(mapsPath)) mapsPath = Granny3DControl.MapsPath;
+                            if (Directory.Exists(mapsPath))
+                            {
+                                string tga = Path.Combine(mapsPath, creature + ".tga");
+                                if (File.Exists(tga)) grnTex = Path.GetFileName(tga);
+                            }
+                        }
+                        _textureName = grnTex;
+
                         _rawParts.Clear();
                         int totalVerts = 0;
                         int totalFaces = 0;
@@ -7220,6 +7234,20 @@ namespace UoFiddler.Plugin.Granny3D
                     if (MixamoCharacterImport.TryImport(filePath, _outFolder, _refPath, out var importedModel, out string importErr) && importedModel != null && importedModel.Parts.Count > 0)
                     {
                         _previewModel = importedModel;
+                        string? grnTex = parser.TextureName;
+                        if (string.IsNullOrEmpty(grnTex))
+                        {
+                            string creature = Granny3DControl.DeriveCreature(Path.GetFileNameWithoutExtension(filePath));
+                            string mapsPath = Path.Combine(_basePath, "Maps");
+                            if (!Directory.Exists(mapsPath)) mapsPath = Granny3DControl.MapsPath;
+                            if (Directory.Exists(mapsPath))
+                            {
+                                string tga = Path.Combine(mapsPath, creature + ".tga");
+                                if (File.Exists(tga)) grnTex = Path.GetFileName(tga);
+                            }
+                        }
+                        _textureName = grnTex;
+
                         _rawParts.Clear();
                         int totalVerts = 0;
                         int totalFaces = 0;
