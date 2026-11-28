@@ -3750,6 +3750,10 @@ namespace UoFiddler.Plugin.Granny3D
                 tvMenu.Items.Add(Localization.Tr("menu_import_full_set", "📦 Charger Full set externe..."), null, BtnImportFullSet_Click);
                 tvMenu.Items.Add(Localization.Tr("menu_import_mesh", "Importer un mesh (FBX / OBJ)..."), null, BtnImportMesh_Click);
                 tvMenu.Items.Add(Localization.Tr("menu_import_anim", "Importer une animation FBX Mixamo..."), null, BtnImportAnim_Click);
+                if (_loadedMeshes.Count > 0)
+                {
+                    tvMenu.Items.Add(Localization.Tr("menu_export_glb_scene", "📦 Exporter la scène en GLB..."), null, (s, a) => ExportCurrentSceneToGlbInteractive());
+                }
                 tvMenu.Items.Add(new ToolStripSeparator());
                 tvMenu.Items.Add(Localization.Tr("menu_refresh_models", "Rafraîchir la liste des modèles"), null, (s, a) => RestoreModelsTree());
                 return;
@@ -3762,6 +3766,12 @@ namespace UoFiddler.Plugin.Granny3D
                     if (!info.Populated) AddCreatureNodes(node, info.Folder);
                     node.Toggle();
                 });
+
+                string? folderModel = FindFirstModelInFolder(info.Folder);
+                if (!string.IsNullOrEmpty(folderModel))
+                {
+                    tvMenu.Items.Add(Localization.Tr("menu_export_glb", "📦 Exporter en GLB..."), null, (s, a) => ExportModelToGlbInteractive(folderModel));
+                }
 
                 tvMenu.Items.Add(new ToolStripSeparator());
                 var applyMixamoFolder = new ToolStripMenuItem(Localization.Tr("menu_auto_rig", "⚡ Convert/create rig to UO (Rig Studio)..."), null, (s, a) =>
@@ -3785,6 +3795,12 @@ namespace UoFiddler.Plugin.Granny3D
                     if (parentInfo?.MeshPath != null) LoadModel(parentInfo.MeshPath);
                 });
 
+                var parentNodeInfo = node.Parent?.Tag as TreeNodeInfo;
+                if (!string.IsNullOrEmpty(parentNodeInfo?.MeshPath))
+                {
+                    tvMenu.Items.Add(Localization.Tr("menu_export_glb", "📦 Exporter en GLB..."), null, (s, a) => ExportModelToGlbInteractive(parentNodeInfo.MeshPath));
+                }
+
                 tvMenu.Items.Add(new ToolStripSeparator());
                 var applyMixamoLeaf = new ToolStripMenuItem(Localization.Tr("menu_auto_rig", "⚡ Convert/create rig to UO (Rig Studio)..."), null, (s, a) =>
                 {
@@ -3804,6 +3820,11 @@ namespace UoFiddler.Plugin.Granny3D
                 {
                     if (info.MeshPath != null) AddToScene(info.MeshPath);
                 });
+
+                if (!string.IsNullOrEmpty(info.MeshPath))
+                {
+                    tvMenu.Items.Add(Localization.Tr("menu_export_glb", "📦 Exporter en GLB..."), null, (s, a) => ExportModelToGlbInteractive(info.MeshPath));
+                }
 
                 tvMenu.Items.Add(new ToolStripSeparator());
                 var applyMixamoModel = new ToolStripMenuItem(Localization.Tr("menu_auto_rig", "⚡ Convert/create rig to UO (Rig Studio)..."), null, (s, a) =>
@@ -3873,6 +3894,10 @@ namespace UoFiddler.Plugin.Granny3D
             }
 
             tvMenu.Items.Add(new ToolStripSeparator());
+            if (_loadedMeshes.Count > 0)
+            {
+                tvMenu.Items.Add(Localization.Tr("menu_export_glb_scene", "📦 Exporter la scène en GLB..."), null, (s, a) => ExportCurrentSceneToGlbInteractive());
+            }
             tvMenu.Items.Add(Localization.Tr("menu_remove_last_mesh", "Retirer le dernier mesh"), null, (s, a) =>
                 RemoveMeshAt(_loadedMeshes.Count - 1));
             tvMenu.Items.Add(Localization.Tr("menu_clear_scene", "Vider la scène"), null, (s, a) => ClearScene());
@@ -6913,8 +6938,24 @@ namespace UoFiddler.Plugin.Granny3D
                     asStaticAccessory = (askAccessory == DialogResult.Yes);
                 }
 
-                string refPath = asStaticAccessory ? null : Path.Combine(BasePath, "Humans", "H_Male_Lod2.grn");
-                if (!asStaticAccessory && !File.Exists(refPath)) refPath = Path.Combine(BasePath, "Humans", "H_Female_Lod2.grn");
+                string refPath = null;
+                if (!asStaticAccessory)
+                {
+                    string meshNameOnly = Path.GetFileNameWithoutExtension(ofd.FileName);
+                    bool isMeshFemale = meshNameOnly.IndexOf("female", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                        meshNameOnly.IndexOf("woman", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                        meshNameOnly.IndexOf("girl", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                        meshNameOnly.IndexOf("femme", StringComparison.OrdinalIgnoreCase) >= 0;
+                    refPath = FindMatchingGrnFile(BasePath, meshNameOnly);
+                    if (string.IsNullOrEmpty(refPath) || !File.Exists(refPath))
+                    {
+                        string femaleRef = Path.Combine(BasePath, "Humans", "H_Female_Lod2.grn");
+                        string maleRef = Path.Combine(BasePath, "Humans", "H_Male_Lod2.grn");
+                        refPath = isMeshFemale
+                            ? (File.Exists(femaleRef) ? femaleRef : maleRef)
+                            : (File.Exists(maleRef) ? maleRef : femaleRef);
+                    }
+                }
 
                 if (!MixamoCharacterImport.TryImport(ofd.FileName, outFolder, refPath, out var model, out string err, asStaticAccessory: asStaticAccessory) || model == null)
                 {
@@ -7074,8 +7115,8 @@ namespace UoFiddler.Plugin.Granny3D
             {
                 using var ofd = new OpenFileDialog
                 {
-                    Title = "Importer un Character Mixamo (FBX)",
-                    Filter = "FBX (*.fbx)|*.fbx|Tous les fichiers (*.*)|*.*"
+                    Title = "Importer un Modèle (FBX, GLB, glTF)",
+                    Filter = "Tous les modèles 3D (*.fbx;*.glb;*.gltf)|*.fbx;*.glb;*.gltf|GLB/glTF (*.glb;*.gltf)|*.glb;*.gltf|FBX (*.fbx)|*.fbx|Tous les fichiers (*.*)|*.*"
                 };
                 if (ofd.ShowDialog() != DialogResult.OK) return;
 
@@ -7107,8 +7148,20 @@ namespace UoFiddler.Plugin.Granny3D
                 string outFolder = Path.Combine(BasePath, "Others");
                 if (!Directory.Exists(outFolder)) Directory.CreateDirectory(outFolder);
 
-                string refPath = Path.Combine(BasePath, "Humans", "H_Male_Lod2.grn");
-                if (!File.Exists(refPath)) refPath = Path.Combine(BasePath, "Humans", "H_Female_Lod2.grn");
+                bool isFemale = charName.IndexOf("female", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                charName.IndexOf("woman", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                charName.IndexOf("girl", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                charName.IndexOf("femme", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                string? refPath = FindMatchingGrnFile(BasePath, charName);
+                if (string.IsNullOrEmpty(refPath) || !File.Exists(refPath))
+                {
+                    string femaleRef = Path.Combine(BasePath, "Humans", "H_Female_Lod2.grn");
+                    string maleRef = Path.Combine(BasePath, "Humans", "H_Male_Lod2.grn");
+                    refPath = isFemale
+                        ? (File.Exists(femaleRef) ? femaleRef : maleRef)
+                        : (File.Exists(maleRef) ? maleRef : femaleRef);
+                }
 
                 if (!MixamoCharacterImport.TryImport(ofd.FileName, outFolder, refPath, out var model, out string err) || model == null)
                 {
@@ -7207,6 +7260,29 @@ namespace UoFiddler.Plugin.Granny3D
                 Log($"Import Character error: {ex.Message}\n{ex}");
                 MessageBox.Show("Erreur d'import : " + ex.Message);
             }
+        }
+
+        internal static string? FindMatchingGrnFile(string basePath, string modelName)
+        {
+            if (string.IsNullOrEmpty(basePath) || !Directory.Exists(basePath)) return null;
+            try
+            {
+                string[] subdirs = { "Humans", "Monsters", "Animals", "Others", "" };
+                string cleanName = modelName.Replace(".grn", "", StringComparison.OrdinalIgnoreCase).Replace(".glb", "", StringComparison.OrdinalIgnoreCase).Replace(".fbx", "", StringComparison.OrdinalIgnoreCase);
+                string[] candidates = { $"{cleanName}.grn", $"{cleanName}_Lod2.grn", $"{cleanName}_lod2.grn" };
+                foreach (var sub in subdirs)
+                {
+                    string dir = string.IsNullOrEmpty(sub) ? basePath : Path.Combine(basePath, sub);
+                    if (!Directory.Exists(dir)) continue;
+                    foreach (var cand in candidates)
+                    {
+                        string p = Path.Combine(dir, cand);
+                        if (File.Exists(p)) return p;
+                    }
+                }
+            }
+            catch { }
+            return null;
         }
 
         private void RevealModelFile(string path)
@@ -12349,6 +12425,9 @@ namespace UoFiddler.Plugin.Granny3D
             });
             applyMixamoLoaded.Font = new Font(lstLoadedMenu.Font, FontStyle.Bold);
             lstLoadedMenu.Items.Add(applyMixamoLoaded);
+
+            lstLoadedMenu.Items.Add(new ToolStripSeparator());
+            lstLoadedMenu.Items.Add(Localization.Tr("menu_export_glb_scene", "📦 Exporter la scène en GLB..."), null, (s, a) => ExportCurrentSceneToGlbInteractive());
 
             string removeText = idxs.Count > 1
                 ? Localization.TrFmt("menu_remove_meshes_fmt", "Retirer ces {0} meshes de la scène", idxs.Count)
@@ -19104,6 +19183,12 @@ void main(){
 
             glContextMenu.Items.Add("Réinitialiser la pose (Stop)", null, BtnStop_Click);
             glContextMenu.Items.Add("T-Pose", null, BtnTPose_Click);
+
+            if (_loadedMeshes.Count > 0)
+            {
+                glContextMenu.Items.Add(new ToolStripSeparator());
+                glContextMenu.Items.Add(Localization.Tr("menu_export_glb_scene", "📦 Exporter la scène en GLB..."), null, (s, a) => ExportCurrentSceneToGlbInteractive());
+            }
         }
 
         private void GlControl_MouseWheel(object sender, MouseEventArgs e)
@@ -20087,6 +20172,198 @@ void main(){
             catch (Exception ex)
             {
                 MessageBox.Show(this, $"Erreur lors de l'export .char : {ex.Message}", "Erreur", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private static string? FindFirstModelInFolder(string? folder)
+        {
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return null;
+            try
+            {
+                var chars = Directory.GetFiles(folder, "*.char", SearchOption.AllDirectories);
+                if (chars.Length > 0) return chars[0];
+
+                var fbxs = Directory.GetFiles(folder, "*.fbx", SearchOption.AllDirectories);
+                if (fbxs.Length > 0) return fbxs[0];
+
+                var grns = Directory.GetFiles(folder, "*.grn", SearchOption.AllDirectories);
+                if (grns.Length > 0)
+                {
+                    var lod = grns.FirstOrDefault(x => x.IndexOf("lod", StringComparison.OrdinalIgnoreCase) >= 0);
+                    return lod ?? grns[0];
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private void ExportModelToGlbInteractive(string? modelPath)
+        {
+            if (string.IsNullOrEmpty(modelPath) || !File.Exists(modelPath))
+            {
+                MessageBox.Show(this, Localization.Tr("msg_glb_no_model", "Fichier modèle introuvable pour l'export GLB."),
+                    Localization.Tr("title_glb_export", "Export GLB"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            string baseName = Path.GetFileNameWithoutExtension(modelPath);
+            using var sfd = new SaveFileDialog
+            {
+                Title = Localization.Tr("title_export_glb_dialog", "Exporter le modèle en GLB (glTF binaire)"),
+                Filter = "Fichier GLB standard (*.glb)|*.glb|Tous les fichiers (*.*)|*.*",
+                DefaultExt = "glb",
+                FileName = $"{baseName}.glb",
+                InitialDirectory = Path.GetDirectoryName(modelPath)
+            };
+
+            if (sfd.ShowDialog(this) != DialogResult.OK) return;
+
+            Cursor.Current = Cursors.WaitCursor;
+            try
+            {
+                bool success;
+                string? error;
+
+                // Si le modèle sélectionné est actuellement affiché dans la scène avec ses pièces et accessoires
+                bool isLoadedInScene = _loadedMeshes != null && _loadedMeshes.Count > 0 &&
+                    (string.Equals(_currentModelPath, modelPath, StringComparison.OrdinalIgnoreCase) ||
+                     (GlbExporter.IsHumanPlaceholder(modelPath, out _) && _loadedMeshes.Exists(m => !string.IsNullOrEmpty(m.CharSlot))));
+
+                if (isLoadedInScene)
+                {
+                    success = GlbExporter.ExportLoadedMeshes(
+                        _loadedMeshes,
+                        null,
+                        sfd.FileName,
+                        (mp, emb) => ResolveTextureFile(mp, emb),
+                        out error
+                    );
+                }
+                else
+                {
+                    success = GlbExporter.ExportModelFile(
+                        modelPath,
+                        sfd.FileName,
+                        (mp, emb) => ResolveTextureFile(mp, emb),
+                        out error
+                    );
+                }
+
+                if (success)
+                {
+                    MessageBox.Show(
+                        this,
+                        Localization.TrFmt("msg_glb_export_ok_fmt", "Modèle exporté avec succès en GLB !\n\nFichier : {0}\nLe fichier contient le mesh, le squelette complet et la texture intégrée.", Path.GetFileName(sfd.FileName)),
+                        Localization.Tr("title_glb_export", "Export GLB"),
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information
+                    );
+                }
+                else
+                {
+                    MessageBox.Show(
+                        this,
+                        Localization.TrFmt("msg_glb_export_fail_fmt", "Échec de l'export GLB :\n{0}", error ?? "Erreur inconnue"),
+                        Localization.Tr("title_glb_export", "Export GLB"),
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error
+                    );
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    this,
+                    Localization.TrFmt("msg_glb_export_err_fmt", "Erreur lors de l'export GLB :\n{0}", ex.Message),
+                    Localization.Tr("title_glb_export", "Export GLB"),
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error
+                );
+            }
+            finally
+            {
+                Cursor.Current = Cursors.Default;
+            }
+        }
+
+        private void ExportCurrentSceneToGlbInteractive()
+        {
+            if (_loadedMeshes == null || _loadedMeshes.Count == 0)
+            {
+                MessageBox.Show(
+                    this,
+                    Localization.Tr("msg_glb_empty_scene", "Aucun mesh chargé dans la scène à exporter."),
+                    Localization.Tr("title_glb_export", "Export GLB"),
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning
+                );
+                return;
+            }
+
+            LoadedMesh? skeletonHost = _loadedMeshes.Find(m => m.Bones != null && m.Bones.Count >= 20)
+                ?? _loadedMeshes.Find(m => m.Bones != null && m.Bones.Count > 0);
+            var bones = skeletonHost?.Bones;
+
+            string defaultName = !string.IsNullOrEmpty(_currentModelPath)
+                ? Path.GetFileNameWithoutExtension(_currentModelPath)
+                : (_charGender == 2 ? "H_Female_Scene" : (_charGender == 1 ? "H_Male_Scene" : "Scene"));
+
+            using var sfd = new SaveFileDialog
+            {
+                Title = Localization.Tr("title_export_glb_scene_dialog", "Exporter la scène actuelle en GLB"),
+                Filter = "Fichier GLB standard (*.glb)|*.glb|Tous les fichiers (*.*)|*.*",
+                DefaultExt = "glb",
+                FileName = $"{defaultName}.glb"
+            };
+
+            if (sfd.ShowDialog(this) != DialogResult.OK) return;
+
+            Cursor.Current = Cursors.WaitCursor;
+            try
+            {
+                bool success = GlbExporter.ExportLoadedMeshes(
+                    _loadedMeshes,
+                    bones,
+                    sfd.FileName,
+                    (mp, emb) => ResolveTextureFile(mp, emb),
+                    out string? error
+                );
+
+                if (success)
+                {
+                    MessageBox.Show(
+                        this,
+                        Localization.TrFmt("msg_glb_scene_ok_fmt", "Scène exportée avec succès en GLB !\n\nFichier : {0}\nMeshes inclus : {1}\nSquelette : {2} os.",
+                            Path.GetFileName(sfd.FileName), _loadedMeshes.Count, bones?.Count ?? 0),
+                        Localization.Tr("title_glb_export", "Export GLB"),
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information
+                    );
+                }
+                else
+                {
+                    MessageBox.Show(
+                        this,
+                        Localization.TrFmt("msg_glb_export_fail_fmt", "Échec de l'export GLB :\n{0}", error ?? "Erreur inconnue"),
+                        Localization.Tr("title_glb_export", "Export GLB"),
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error
+                    );
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    this,
+                    Localization.TrFmt("msg_glb_export_err_fmt", "Erreur lors de l'export GLB :\n{0}", ex.Message),
+                    Localization.Tr("title_glb_export", "Export GLB"),
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error
+                );
+            }
+            finally
+            {
+                Cursor.Current = Cursors.Default;
             }
         }
     }

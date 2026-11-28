@@ -6936,6 +6936,67 @@ namespace UoFiddler.Plugin.Granny3D
             }
         }
 
+        private static bool CheckGltfHasBones(string path, Scene scene)
+        {
+            try
+            {
+                if (scene?.RootNode != null)
+                {
+                    bool HasBoneNode(Node n)
+                    {
+                        string name = n.Name ?? "";
+                        if (name.StartsWith("Bip01", StringComparison.OrdinalIgnoreCase) ||
+                            name.StartsWith("master_", StringComparison.OrdinalIgnoreCase) ||
+                            name.IndexOf("mixamorig", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            name.IndexOf("pelvis", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            name.IndexOf("spine", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            name.IndexOf("bone", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            name.IndexOf("joint", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            return true;
+                        }
+                        foreach (var c in n.Children)
+                            if (HasBoneNode(c)) return true;
+                        return false;
+                    }
+                    if (HasBoneNode(scene.RootNode)) return true;
+                }
+
+                if (File.Exists(path))
+                {
+                    byte[] file = File.ReadAllBytes(path);
+                    string ext = Path.GetExtension(path).ToLowerInvariant();
+                    string json = string.Empty;
+                    if (ext == ".glb" && file.Length > 20 && file[0] == 0x67 && file[1] == 0x6C && file[2] == 0x54 && file[3] == 0x46)
+                    {
+                        int pos = 12;
+                        while (pos + 8 <= file.Length)
+                        {
+                            int len = BitConverter.ToInt32(file, pos);
+                            uint type = BitConverter.ToUInt32(file, pos + 4);
+                            if (type == 0x4E4F534A)
+                            {
+                                json = System.Text.Encoding.UTF8.GetString(file, pos + 8, len);
+                                break;
+                            }
+                            pos += 8 + len;
+                        }
+                    }
+                    else if (ext == ".gltf")
+                    {
+                        json = System.Text.Encoding.UTF8.GetString(file);
+                    }
+
+                    if (!string.IsNullOrEmpty(json) && json.IndexOf("\"skins\"", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
         private void LoadModelFile(string filePath)
         {
             try
@@ -7239,7 +7300,12 @@ namespace UoFiddler.Plugin.Granny3D
                 }
 
                 bool hasBones = scene.Meshes.Any(m => m.HasBones && m.BoneCount > 0);
-                if (ext == ".fbx")
+                if (!hasBones && (ext == ".glb" || ext == ".gltf"))
+                {
+                    hasBones = CheckGltfHasBones(filePath, scene);
+                }
+
+                if (ext == ".fbx" || ((ext == ".glb" || ext == ".gltf") && hasBones))
                 {
                     if (MixamoCharacterImport.TryImport(filePath, _outFolder, _refPath, out var importedModel, out string importErr) && importedModel != null && importedModel.Parts.Count > 0)
                     {
@@ -7892,7 +7958,7 @@ namespace UoFiddler.Plugin.Granny3D
 
                 if (model == null || model.Parts.Count == 0 || model.Bones.Count == 0)
                 {
-                    if (ext == ".fbx" && File.Exists(_currentModelPath) && !forceAuto)
+                    if ((ext == ".fbx" || ext == ".glb" || ext == ".gltf") && File.Exists(_currentModelPath) && !forceAuto)
                     {
                         MixamoCharacterImport.TryImport(_currentModelPath, _outFolder, _refPath, out model, out err, customJoints, forceAuto);
                     }

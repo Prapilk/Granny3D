@@ -83,10 +83,7 @@ namespace UoFiddler.Plugin.Granny3D
                 PostProcessSteps.Triangulate |
                 PostProcessSteps.JoinIdenticalVertices |
                 PostProcessSteps.LimitBoneWeights |
-                PostProcessSteps.GenerateNormals |
-                PostProcessSteps.OptimizeMeshes |
-                PostProcessSteps.OptimizeGraph |
-                PostProcessSteps.RemoveRedundantMaterials);
+                PostProcessSteps.GenerateNormals);
 
             if (scene == null || scene.MeshCount == 0 || scene.RootNode == null) return null;
 
@@ -157,6 +154,38 @@ namespace UoFiddler.Plugin.Granny3D
             {
                 if (!nameToNode.ContainsKey(nodes[i].Name))
                     nameToNode[nodes[i].Name] = i;
+            }
+
+            // Auto-détection du genre du modèle pour charger le squelette de référence correspondant (H_Female vs H_Male)
+            if (!asStaticAccessory && refBones != null && refBones.Count > 0)
+            {
+                bool hasFemaleNode = nodes.Any(n => string.Equals(n.Name, "master_h_female", StringComparison.OrdinalIgnoreCase) ||
+                                                    n.Name.IndexOf("female", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                                    n.Name.IndexOf("woman", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                                    n.Name.IndexOf("girl", StringComparison.OrdinalIgnoreCase) >= 0);
+                bool hasMaleNode = nodes.Any(n => string.Equals(n.Name, "master_h_male", StringComparison.OrdinalIgnoreCase));
+
+                bool fnFemale = name.IndexOf("female", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                name.IndexOf("woman", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                name.IndexOf("girl", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                name.IndexOf("femme", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                bool shouldBeFemale = hasFemaleNode || (fnFemale && !hasMaleNode);
+                bool shouldBeMale = hasMaleNode && !hasFemaleNode;
+
+                bool currentRefIsMale = refBones.Any(b => string.Equals(b.Name, "master_h_male", StringComparison.OrdinalIgnoreCase));
+                bool currentRefIsFemale = refBones.Any(b => string.Equals(b.Name, "master_h_female", StringComparison.OrdinalIgnoreCase));
+
+                if (shouldBeFemale && currentRefIsMale)
+                {
+                    var femaleBones = LoadReferenceBones(null, outFolder, preferFemale: true);
+                    if (femaleBones != null && femaleBones.Count > 0) refBones = femaleBones;
+                }
+                else if (shouldBeMale && currentRefIsFemale)
+                {
+                    var maleBones = LoadReferenceBones(null, outFolder, preferFemale: false);
+                    if (maleBones != null && maleBones.Count > 0) refBones = maleBones;
+                }
             }
 
             // 2b) Compute unscaled world matrices of FBX scene nodes in FBX space
@@ -797,6 +826,18 @@ namespace UoFiddler.Plugin.Granny3D
                             }
                         }
 
+                        // Si le format est glTF/GLB et qu'Assimp n'a pas chargé les os du mesh,
+                        // charger le skinning exact directement depuis les accesseurs JOINTS_0 et WEIGHTS_0 du GLB
+                        if ((srcExt == ".glb" || srcExt == ".gltf") && (!hasSkin || mesh.BoneCount == 0))
+                        {
+                            var gltfSkin = GetGltfSkinForMesh(fbxPath, m, uoBoneByName);
+                            if (gltfSkin != null && gltfSkin.Length == part.Vertices.Length)
+                            {
+                                part.Skin = gltfSkin;
+                                hasSkin = gltfSkin.Any(x => x != null && x.Length > 0);
+                            }
+                        }
+
                         if (!hasSkin || forceAutoSkin)
                         {
                             ComputeVolumetricSkinning(part, model.Bones);
@@ -952,6 +993,130 @@ namespace UoFiddler.Plugin.Granny3D
             }
         }
 
+        internal static VertexInfluence[][]? GetGltfSkinForMesh(string path, int meshIndex, Dictionary<string, int> uoBoneByName)
+        {
+            try
+            {
+                byte[] file = File.ReadAllBytes(path);
+                string json;
+                byte[]? bin = null;
+                if (file.Length > 20 && file[0] == 0x67 && file[1] == 0x6C && file[2] == 0x54 && file[3] == 0x46)
+                {
+                    int off = 12;
+                    string? j = null;
+                    while (off + 8 <= file.Length)
+                    {
+                        int len = BitConverter.ToInt32(file, off);
+                        uint type = BitConverter.ToUInt32(file, off + 4);
+                        off += 8;
+                        if (len < 0 || off + len > file.Length) break;
+                        if (type == 0x4E4F534A) j = System.Text.Encoding.UTF8.GetString(file, off, len);
+                        else if (type == 0x004E4942 && bin == null) { bin = new byte[len]; Array.Copy(file, off, bin, 0, len); }
+                        off += len;
+                    }
+                    if (j == null || bin == null) return null;
+                    json = j;
+                }
+                else return null;
+
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                if (!root.TryGetProperty("meshes", out var meshes) || meshIndex >= meshes.GetArrayLength()) return null;
+                var mesh = meshes[meshIndex];
+                if (!mesh.TryGetProperty("primitives", out var prims) || prims.GetArrayLength() == 0) return null;
+                var prim = prims[0];
+                if (!prim.TryGetProperty("attributes", out var attrs)) return null;
+                if (!attrs.TryGetProperty("JOINTS_0", out var jEl) || !attrs.TryGetProperty("WEIGHTS_0", out var wEl)) return null;
+
+                var accessors = root.GetProperty("accessors");
+                var bvs = root.GetProperty("bufferViews");
+                var nodes = root.GetProperty("nodes");
+
+                var jointToUo = new List<int>();
+                if (root.TryGetProperty("skins", out var skins) && skins.GetArrayLength() > 0)
+                {
+                    var sk0 = skins[0];
+                    if (sk0.TryGetProperty("joints", out var jArr))
+                    {
+                        foreach (var j in jArr.EnumerateArray())
+                        {
+                            int nIdx = j.GetInt32();
+                            string nName = (nIdx >= 0 && nIdx < nodes.GetArrayLength() && nodes[nIdx].TryGetProperty("name", out var nEl))
+                                ? (nEl.GetString() ?? "") : "";
+                            int uoIdx = -1;
+                            if (!string.IsNullOrEmpty(nName))
+                            {
+                                if (!uoBoneByName.TryGetValue(nName, out uoIdx))
+                                {
+                                    string norm = NormalizeBipedBoneName(nName);
+                                    if (!uoBoneByName.TryGetValue(norm, out uoIdx))
+                                    {
+                                        uoIdx = ResolveBoneToUo(nName, uoBoneByName, null, null, null);
+                                    }
+                                }
+                            }
+                            jointToUo.Add(uoIdx);
+                        }
+                    }
+                }
+
+                var jAcc = accessors[jEl.GetInt32()];
+                var jBv = bvs[jAcc.GetProperty("bufferView").GetInt32()];
+                int jOff = (jBv.TryGetProperty("byteOffset", out var jbo) ? jbo.GetInt32() : 0) + (jAcc.TryGetProperty("byteOffset", out var jao) ? jao.GetInt32() : 0);
+                int jCtype = jAcc.GetProperty("componentType").GetInt32();
+                int vCount = jAcc.GetProperty("count").GetInt32();
+
+                var wAcc = accessors[wEl.GetInt32()];
+                var wBv = bvs[wAcc.GetProperty("bufferView").GetInt32()];
+                int wOff = (wBv.TryGetProperty("byteOffset", out var wbo) ? wbo.GetInt32() : 0) + (wAcc.TryGetProperty("byteOffset", out var wao) ? wao.GetInt32() : 0);
+
+                var skin = new VertexInfluence[vCount][];
+                for (int v = 0; v < vCount; v++)
+                {
+                    int j0 = jCtype == 5123 ? BitConverter.ToUInt16(bin, jOff + v * 8) : bin[jOff + v * 4];
+                    int j1 = jCtype == 5123 ? BitConverter.ToUInt16(bin, jOff + v * 8 + 2) : bin[jOff + v * 4 + 1];
+                    int j2 = jCtype == 5123 ? BitConverter.ToUInt16(bin, jOff + v * 8 + 4) : bin[jOff + v * 4 + 2];
+                    int j3 = jCtype == 5123 ? BitConverter.ToUInt16(bin, jOff + v * 8 + 6) : bin[jOff + v * 4 + 3];
+
+                    float w0 = BitConverter.ToSingle(bin, wOff + v * 16);
+                    float w1 = BitConverter.ToSingle(bin, wOff + v * 16 + 4);
+                    float w2 = BitConverter.ToSingle(bin, wOff + v * 16 + 8);
+                    float w3 = BitConverter.ToSingle(bin, wOff + v * 16 + 12);
+
+                    var list = new List<VertexInfluence>(4);
+                    void AddInf(int jIdx, float w)
+                    {
+                        if (w > 1e-4f && jIdx >= 0 && jIdx < jointToUo.Count)
+                        {
+                            int uoB = jointToUo[jIdx];
+                            if (uoB >= 0) list.Add(new VertexInfluence { BoneId = uoB, Weight = w });
+                        }
+                    }
+                    AddInf(j0, w0);
+                    AddInf(j1, w1);
+                    AddInf(j2, w2);
+                    AddInf(j3, w3);
+
+                    if (list.Count > 0)
+                    {
+                        float sum = 0f;
+                        foreach (var inf in list) sum += inf.Weight;
+                        if (sum > 1e-5f)
+                        {
+                            for (int k = 0; k < list.Count; k++) list[k] = new VertexInfluence { BoneId = list[k].BoneId, Weight = list[k].Weight / sum };
+                        }
+                    }
+                    skin[v] = list.ToArray();
+                }
+
+                return skin;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         private static string? _bakeAskedPath;
         private static bool _bakeAnswer;
 
@@ -1098,7 +1263,7 @@ namespace UoFiddler.Plugin.Granny3D
             }
         }
 
-        private static List<GrannyBone>? LoadReferenceBones(string? uoRefPath, string outFolder)
+        private static List<GrannyBone>? LoadReferenceBones(string? uoRefPath, string outFolder, bool preferFemale = false)
         {
             var candidates = new List<string>();
             if (!string.IsNullOrEmpty(uoRefPath)) candidates.Add(uoRefPath);
@@ -1118,14 +1283,20 @@ namespace UoFiddler.Plugin.Granny3D
                 }
             }
 
+            string primary = preferFemale ? "H_Female_Lod2.grn" : "H_Male_Lod2.grn";
+            string secondary = preferFemale ? "H_Male_Lod2.grn" : "H_Female_Lod2.grn";
+
             if (!string.IsNullOrEmpty(basePath))
             {
-                candidates.Add(Path.Combine(basePath, "Humans", "H_Male_Lod2.grn"));
-                candidates.Add(Path.Combine(basePath, "Humans", "H_Female_Lod2.grn"));
+                candidates.Add(Path.Combine(basePath, "Humans", primary));
+                candidates.Add(Path.Combine(basePath, "Humans", secondary));
             }
 
-            candidates.Add(Path.Combine(Granny3DControl.BasePath, "Humans", "H_Male_Lod2.grn"));
-            candidates.Add(Path.Combine(Granny3DControl.BasePath, "Humans", "H_Female_Lod2.grn"));
+            if (!string.IsNullOrEmpty(Granny3DControl.BasePath))
+            {
+                candidates.Add(Path.Combine(Granny3DControl.BasePath, "Humans", primary));
+                candidates.Add(Path.Combine(Granny3DControl.BasePath, "Humans", secondary));
+            }
 
             foreach (var cand in candidates)
             {
