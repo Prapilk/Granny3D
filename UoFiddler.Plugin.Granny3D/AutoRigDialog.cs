@@ -3490,7 +3490,7 @@ namespace UoFiddler.Plugin.Granny3D
                 if (worldPos[idx] == Vector3.Zero && Math.Abs(bones[idx].InverseBindMatrix.Determinant) <= 1e-5f)
                 {
                     int p = GetParentIndex(bones, idx);
-                    var local = Matrix4.CreateFromQuaternion(bones[idx].LocalRotation) * Matrix4.CreateTranslation(bones[idx].LocalPosition);
+                    var local = new Matrix4(bones[idx].LocalScaleShear) * Matrix4.CreateFromQuaternion(bones[idx].LocalRotation) * Matrix4.CreateTranslation(bones[idx].LocalPosition);
                     if (p >= 0 && p < nb && p != idx)
                         worldMat[idx] = local * worldMat[p];
                     else
@@ -3514,6 +3514,13 @@ namespace UoFiddler.Plugin.Granny3D
                 var b = bones[i];
                 string? pName = (b.ParentId >= 0 && b.ParentId < nb) ? bones[b.ParentId].Name : null;
                 string bName = b.Name;
+
+                // Skip camera and lighting dummy objects
+                if (bName.StartsWith("camera", StringComparison.OrdinalIgnoreCase) ||
+                    bName.StartsWith("Spot", StringComparison.OrdinalIgnoreCase) ||
+                    bName.StartsWith("Omni", StringComparison.OrdinalIgnoreCase) ||
+                    bName.StartsWith("Dummyca", StringComparison.OrdinalIgnoreCase))
+                    continue;
 
                 // Symmetry detection: L <-> R and Ponytail1 (Right) <-> Ponytail2 (Left)
                 string? symName = GetSymmetricBoneName(bName);
@@ -3556,6 +3563,10 @@ namespace UoFiddler.Plugin.Granny3D
             if (string.IsNullOrEmpty(boneName)) return null;
             if (boneName.Contains(" L ")) return boneName.Replace(" L ", " R ");
             if (boneName.Contains(" R ")) return boneName.Replace(" R ", " L ");
+            if (boneName.Contains("_L_")) return boneName.Replace("_L_", "_R_");
+            if (boneName.Contains("_R_")) return boneName.Replace("_R_", "_L_");
+            if (boneName.Contains("_l_")) return boneName.Replace("_l_", "_r_");
+            if (boneName.Contains("_r_")) return boneName.Replace("_r_", "_l_");
             if (boneName.Contains("Ponytail1")) return boneName.Replace("Ponytail1", "Ponytail2");
             if (boneName.Contains("Ponytail2")) return boneName.Replace("Ponytail2", "Ponytail1");
             if (boneName.StartsWith("Left", StringComparison.OrdinalIgnoreCase)) return "Right" + boneName.Substring(4);
@@ -3563,14 +3574,24 @@ namespace UoFiddler.Plugin.Granny3D
             if (boneName.EndsWith("_l", StringComparison.OrdinalIgnoreCase)) return boneName.Substring(0, boneName.Length - 2) + "_r";
             if (boneName.EndsWith("_r", StringComparison.OrdinalIgnoreCase)) return boneName.Substring(0, boneName.Length - 2) + "_l";
 
-            // Dragon wing symmetry: Box01-05 (Left wing) <-> Box06-10 (Right wing)
+            // Daemon wing symmetry: Daemon L Wing* <-> Daemon R Wing*
+            if (boneName.StartsWith("Daemon L ", StringComparison.OrdinalIgnoreCase)) return "Daemon R " + boneName.Substring(9);
+            if (boneName.StartsWith("Daemon R ", StringComparison.OrdinalIgnoreCase)) return "Daemon L " + boneName.Substring(9);
+
+            // Four-Armed Demon: Lower extra arms (UpperArm 02 / UpperArm 03, Forearm 02 / Forearm 03)
+            if (boneName.Contains("UpperArm 02")) return boneName.Replace("UpperArm 02", "UpperArm 03");
+            if (boneName.Contains("UpperArm 03")) return boneName.Replace("UpperArm 03", "UpperArm 02");
+            if (boneName.Contains("Forearm 02")) return boneName.Replace("Forearm 02", "Forearm 03");
+            if (boneName.Contains("Forearm 03")) return boneName.Replace("Forearm 03", "Forearm 02");
+
+            // Dragon / Wyvern / Ethereal Warrior wing symmetries
             if (boneName.Equals("Box01", StringComparison.OrdinalIgnoreCase)) return "Box06";
-            if (boneName.Equals("Box02", StringComparison.OrdinalIgnoreCase)) return "Box07";
-            if (boneName.Equals("Box03", StringComparison.OrdinalIgnoreCase)) return "Box08";
-            if (boneName.Equals("Box04", StringComparison.OrdinalIgnoreCase)) return "Box09";
-            if (boneName.Equals("Box05", StringComparison.OrdinalIgnoreCase)) return "Box10";
+            if (boneName.Equals("Box02", StringComparison.OrdinalIgnoreCase)) return "Box05";
+            if (boneName.Equals("Box03", StringComparison.OrdinalIgnoreCase)) return "Box04";
+            if (boneName.Equals("Box04", StringComparison.OrdinalIgnoreCase)) return "Box03";
+            if (boneName.Equals("Box05", StringComparison.OrdinalIgnoreCase)) return "Box02";
             if (boneName.Equals("Box06", StringComparison.OrdinalIgnoreCase)) return "Box01";
-            if (boneName.Equals("Box07", StringComparison.OrdinalIgnoreCase)) return "Box02";
+            if (boneName.Equals("Box07", StringComparison.OrdinalIgnoreCase)) return "Box04";
             if (boneName.Equals("Box08", StringComparison.OrdinalIgnoreCase)) return "Box03";
             if (boneName.Equals("Box09", StringComparison.OrdinalIgnoreCase)) return "Box04";
             if (boneName.Equals("Box10", StringComparison.OrdinalIgnoreCase)) return "Box05";
@@ -4023,6 +4044,7 @@ namespace UoFiddler.Plugin.Granny3D
                     Name = b.Name,
                     LocalPosition = b.LocalPosition,
                     LocalRotation = b.LocalRotation,
+                    LocalScaleShear = b.LocalScaleShear,
                     InverseBindMatrix = b.InverseBindMatrix
                 });
             }
@@ -4833,6 +4855,7 @@ namespace UoFiddler.Plugin.Granny3D
                         Name = b.Name,
                         LocalPosition = b.LocalPosition,
                         LocalRotation = b.LocalRotation,
+                        LocalScaleShear = b.LocalScaleShear,
                         InverseBindMatrix = b.InverseBindMatrix
                     });
                 }
@@ -4961,14 +4984,14 @@ namespace UoFiddler.Plugin.Granny3D
                 else if (marker != null)
                 {
                     int rotSourceIdx = idx;
-                    // If marker is on opposite side of X compared to original UO bone:
+                    // If marker is on opposite side of X compared to original UO bone (only when retargeting unrigged meshes without imported rig):
                     // e.g. Bip01 L placed at X < -0.01f (screen left), use rotation of symmetric bone (Bip01 R) so arm points outward!
-                    if (marker.Position.X < -0.01f && uoBindWorld[idx].Row3.X > 0.01f)
+                    if (!_hasImportedRig && marker.Position.X < -0.01f && uoBindWorld[idx].Row3.X > 0.01f)
                     {
                         int symIdx = FindMatchingBoneIndex(_refBones, marker.SymmetricBoneName ?? "");
                         if (symIdx >= 0 && symIdx < nb) rotSourceIdx = symIdx;
                     }
-                    else if (marker.Position.X > 0.01f && uoBindWorld[idx].Row3.X < -0.01f)
+                    else if (!_hasImportedRig && marker.Position.X > 0.01f && uoBindWorld[idx].Row3.X < -0.01f)
                     {
                         int symIdx = FindMatchingBoneIndex(_refBones, marker.SymmetricBoneName ?? "");
                         if (symIdx >= 0 && symIdx < nb) rotSourceIdx = symIdx;
@@ -5056,7 +5079,7 @@ namespace UoFiddler.Plugin.Granny3D
 
                         int refSourceIdx = idx;
                         int refParentIdx = p;
-                        if (fittedWorld[p].Row3.X < -0.01f && uoBindWorld[p].Row3.X > 0.01f)
+                        if (!_hasImportedRig && fittedWorld[p].Row3.X < -0.01f && uoBindWorld[p].Row3.X > 0.01f)
                         {
                             string symName = GetSymmetricBoneName(name) ?? name;
                             string symPName = GetSymmetricBoneName(_previewModel.Bones[p].Name) ?? _previewModel.Bones[p].Name;
@@ -5068,7 +5091,7 @@ namespace UoFiddler.Plugin.Granny3D
                                 refParentIdx = spIdx;
                             }
                         }
-                        else if (fittedWorld[p].Row3.X > 0.01f && uoBindWorld[p].Row3.X < -0.01f)
+                        else if (!_hasImportedRig && fittedWorld[p].Row3.X > 0.01f && uoBindWorld[p].Row3.X < -0.01f)
                         {
                             string symName = GetSymmetricBoneName(name) ?? name;
                             string symPName = GetSymmetricBoneName(_previewModel.Bones[p].Name) ?? _previewModel.Bones[p].Name;
@@ -6933,20 +6956,6 @@ namespace UoFiddler.Plugin.Granny3D
                     var model = GrannyModelFile.Load(filePath);
                     if (model != null && model.Parts.Count > 0)
                     {
-                        string? grnTex = parser.TextureName;
-                        if (string.IsNullOrEmpty(grnTex))
-                        {
-                            string creature = Granny3DControl.DeriveCreature(Path.GetFileNameWithoutExtension(filePath));
-                            string mapsPath = Path.Combine(_basePath, "Maps");
-                            if (!Directory.Exists(mapsPath)) mapsPath = Granny3DControl.MapsPath;
-                            if (Directory.Exists(mapsPath))
-                            {
-                                string tga = Path.Combine(mapsPath, creature + ".tga");
-                                if (File.Exists(tga)) grnTex = Path.GetFileName(tga);
-                            }
-                        }
-                        _textureName = grnTex;
-
                         _rawParts.Clear();
                         int totalVerts = 0;
                         int totalFaces = 0;
@@ -7152,6 +7161,7 @@ namespace UoFiddler.Plugin.Granny3D
                                 Name = b.Name,
                                 LocalPosition = b.LocalPosition,
                                 LocalRotation = b.LocalRotation,
+                                LocalScaleShear = b.LocalScaleShear,
                                 InverseBindMatrix = b.InverseBindMatrix
                             });
                         }
@@ -7234,20 +7244,6 @@ namespace UoFiddler.Plugin.Granny3D
                     if (MixamoCharacterImport.TryImport(filePath, _outFolder, _refPath, out var importedModel, out string importErr) && importedModel != null && importedModel.Parts.Count > 0)
                     {
                         _previewModel = importedModel;
-                        string? grnTex = parser.TextureName;
-                        if (string.IsNullOrEmpty(grnTex))
-                        {
-                            string creature = Granny3DControl.DeriveCreature(Path.GetFileNameWithoutExtension(filePath));
-                            string mapsPath = Path.Combine(_basePath, "Maps");
-                            if (!Directory.Exists(mapsPath)) mapsPath = Granny3DControl.MapsPath;
-                            if (Directory.Exists(mapsPath))
-                            {
-                                string tga = Path.Combine(mapsPath, creature + ".tga");
-                                if (File.Exists(tga)) grnTex = Path.GetFileName(tga);
-                            }
-                        }
-                        _textureName = grnTex;
-
                         _rawParts.Clear();
                         int totalVerts = 0;
                         int totalFaces = 0;
@@ -7880,6 +7876,7 @@ namespace UoFiddler.Plugin.Granny3D
                                 Name = rb.Name,
                                 LocalPosition = rb.LocalPosition,
                                 LocalRotation = rb.LocalRotation,
+                                LocalScaleShear = rb.LocalScaleShear,
                                 InverseBindMatrix = rb.InverseBindMatrix
                             });
                         }
@@ -8322,7 +8319,11 @@ void main() {
                         if (pName.Equals("__Root", StringComparison.OrdinalIgnoreCase) ||
                             pName.Equals("master_h_male", StringComparison.OrdinalIgnoreCase) ||
                             pName.Equals("Object03", StringComparison.OrdinalIgnoreCase) ||
-                            cName.Equals("Object03", StringComparison.OrdinalIgnoreCase))
+                            cName.Equals("Object03", StringComparison.OrdinalIgnoreCase) ||
+                            pName.StartsWith("camera", StringComparison.OrdinalIgnoreCase) || cName.StartsWith("camera", StringComparison.OrdinalIgnoreCase) ||
+                            pName.StartsWith("Spot", StringComparison.OrdinalIgnoreCase) || cName.StartsWith("Spot", StringComparison.OrdinalIgnoreCase) ||
+                            pName.StartsWith("Omni", StringComparison.OrdinalIgnoreCase) || cName.StartsWith("Omni", StringComparison.OrdinalIgnoreCase) ||
+                            pName.StartsWith("Dummyca", StringComparison.OrdinalIgnoreCase) || cName.StartsWith("Dummyca", StringComparison.OrdinalIgnoreCase))
                             continue;
 
                         var p0 = _boneWorldMatrices[pIdx].Row3.Xyz;
@@ -8353,7 +8354,11 @@ void main() {
                             if (pName.Equals("__Root", StringComparison.OrdinalIgnoreCase) ||
                                 pName.Equals("master_h_male", StringComparison.OrdinalIgnoreCase) ||
                                 pName.Equals("Object03", StringComparison.OrdinalIgnoreCase) ||
-                                cName.Equals("Object03", StringComparison.OrdinalIgnoreCase))
+                                cName.Equals("Object03", StringComparison.OrdinalIgnoreCase) ||
+                                pName.StartsWith("camera", StringComparison.OrdinalIgnoreCase) || cName.StartsWith("camera", StringComparison.OrdinalIgnoreCase) ||
+                                pName.StartsWith("Spot", StringComparison.OrdinalIgnoreCase) || cName.StartsWith("Spot", StringComparison.OrdinalIgnoreCase) ||
+                                pName.StartsWith("Omni", StringComparison.OrdinalIgnoreCase) || cName.StartsWith("Omni", StringComparison.OrdinalIgnoreCase) ||
+                                pName.StartsWith("Dummyca", StringComparison.OrdinalIgnoreCase) || cName.StartsWith("Dummyca", StringComparison.OrdinalIgnoreCase))
                                 continue;
 
                             var w0 = Matrix4.Invert(_previewModel.Bones[pIdx].InverseBindMatrix).Row3.Xyz;

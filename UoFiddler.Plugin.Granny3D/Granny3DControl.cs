@@ -13485,12 +13485,12 @@ namespace UoFiddler.Plugin.Granny3D
                                                                              }
                                                                          }
 
-                                                    lm.LocalMatrices[i] = Matrix4.CreateFromQuaternion(rot) * Matrix4.CreateTranslation(pos);
+                                                    lm.LocalMatrices[i] = new Matrix4(lm.Bones[i].LocalScaleShear) * Matrix4.CreateFromQuaternion(rot) * Matrix4.CreateTranslation(pos);
                                                 }
                                                 else
                                                 {
                                                     var b = lm.Bones[i];
-                                                    lm.LocalMatrices[i] = Matrix4.CreateFromQuaternion(b.LocalRotation) * Matrix4.CreateTranslation(b.LocalPosition);
+                                                    lm.LocalMatrices[i] = new Matrix4(b.LocalScaleShear) * Matrix4.CreateFromQuaternion(b.LocalRotation) * Matrix4.CreateTranslation(b.LocalPosition);
                                                 }
 
                                                 // Pose studio layer. Two modes, both only affect the meshes chosen
@@ -13700,13 +13700,24 @@ namespace UoFiddler.Plugin.Granny3D
             int n = bones.Count;
             var loc = new Matrix4[n];
             for (int i = 0; i < n; i++)
-                loc[i] = Matrix4.CreateFromQuaternion(bones[i].LocalRotation) * Matrix4.CreateTranslation(bones[i].LocalPosition);
+                loc[i] = new Matrix4(bones[i].LocalScaleShear) * Matrix4.CreateFromQuaternion(bones[i].LocalRotation) * Matrix4.CreateTranslation(bones[i].LocalPosition);
             var w = new Matrix4[n];
+            var children = new List<int>[n];
+            for (int i = 0; i < n; i++) children[i] = new List<int>();
+            var roots = new List<int>();
             for (int i = 0; i < n; i++)
             {
                 int p = bones[i].ParentId;
-                w[i] = (p >= 0 && p < n && p != i) ? loc[i] * w[p] : loc[i];
+                if (p >= 0 && p < n && p != i) children[p].Add(i);
+                else roots.Add(i);
             }
+            void Dfs(int idx)
+            {
+                int p = bones[idx].ParentId;
+                w[idx] = (p >= 0 && p < n && p != idx) ? loc[idx] * w[p] : loc[idx];
+                foreach (var c in children[idx]) Dfs(c);
+            }
+            foreach (var r in roots) Dfs(r);
             return w;
         }
 
@@ -13746,11 +13757,14 @@ namespace UoFiddler.Plugin.Granny3D
 
             // Detection: only a large offset between the skeleton root and the mesh bounds
             // center means the asset is mis-aligned. Aligned models sit within ~1 unit.
-            if ((boundsCenter - rootWorld).Length < 2.0f)
+            Vector3 translation = ComputeSkeletonTranslation(bones, verts, skin);
+            if (translation != Vector3.Zero && translation.Length < 1.5f)
+                return; // Bones already match the skin vertices closely! No re-rooting needed.
+
+            float offset = (boundsCenter - rootWorld).Length;
+            if (offset < 4.0f || offset > 100.0f)
                 return;
 
-            // Best-fit translation (world space) from bone positions to their vertex centroids.
-            Vector3 translation = ComputeSkeletonTranslation(bones, verts, skin);
             if (translation.Length < 2.0f)
                 translation = boundsCenter - rootWorld;
 
@@ -14876,8 +14890,13 @@ namespace UoFiddler.Plugin.Granny3D
                     if (p < 0 || p >= bn || p == i) continue;
                     if (i >= m.WorldMatrices.Length || p >= m.WorldMatrices.Length) continue;
 
-                    string bName = m.Bones[i].Name;
                     string pName = m.Bones[p].Name;
+                    string bName = m.Bones[i].Name;
+                    if (pName.StartsWith("camera", StringComparison.OrdinalIgnoreCase) || bName.StartsWith("camera", StringComparison.OrdinalIgnoreCase) ||
+                        pName.StartsWith("Spot", StringComparison.OrdinalIgnoreCase) || bName.StartsWith("Spot", StringComparison.OrdinalIgnoreCase) ||
+                        pName.StartsWith("Omni", StringComparison.OrdinalIgnoreCase) || bName.StartsWith("Omni", StringComparison.OrdinalIgnoreCase) ||
+                        pName.StartsWith("Dummyca", StringComparison.OrdinalIgnoreCase) || bName.StartsWith("Dummyca", StringComparison.OrdinalIgnoreCase))
+                        continue;
 
                     // Filter out non-bone dummies (Root, master, Skin meshes, attachment points CP_, Nubs)
                     if (pName.StartsWith("__") || pName.StartsWith("master", StringComparison.OrdinalIgnoreCase)) continue;
@@ -16933,6 +16952,14 @@ namespace UoFiddler.Plugin.Granny3D
                     int p = m.Bones[i].ParentId;
                     if (p < 0 || p >= bn || p == i) continue;
                     if (i >= m.WorldMatrices.Length || p >= m.WorldMatrices.Length) continue;
+
+                    string aName = m.Bones[p].Name;
+                    string bName = m.Bones[i].Name;
+                    if (aName.StartsWith("camera", StringComparison.OrdinalIgnoreCase) || bName.StartsWith("camera", StringComparison.OrdinalIgnoreCase) ||
+                        aName.StartsWith("Spot", StringComparison.OrdinalIgnoreCase) || bName.StartsWith("Spot", StringComparison.OrdinalIgnoreCase) ||
+                        aName.StartsWith("Omni", StringComparison.OrdinalIgnoreCase) || bName.StartsWith("Omni", StringComparison.OrdinalIgnoreCase) ||
+                        aName.StartsWith("Dummyca", StringComparison.OrdinalIgnoreCase) || bName.StartsWith("Dummyca", StringComparison.OrdinalIgnoreCase))
+                        continue;
 
                     var wa = m.WorldMatrices[p];
                     var wb = m.WorldMatrices[i];

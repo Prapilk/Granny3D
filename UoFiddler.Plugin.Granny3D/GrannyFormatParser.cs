@@ -21,6 +21,7 @@ namespace UoFiddler.Plugin.Granny3D
         public string Name { get; set; } = string.Empty;
         public Vector3 LocalPosition { get; set; }
         public Quaternion LocalRotation { get; set; }
+        public Matrix3 LocalScaleShear { get; set; } = Matrix3.Identity;
         public Matrix4 InverseBindMatrix { get; set; }
     }
 
@@ -221,32 +222,41 @@ namespace UoFiddler.Plugin.Granny3D
                     int parent = reader.ReadInt32();
                     Vector3 pos = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
                     Quaternion rot = new Quaternion(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                    Matrix3 scaleShear = Matrix3.Identity;
+                    if (boneChunks[i].DataSize >= 68 || (i + 1 < boneChunks.Count ? boneChunks[i + 1].DataOffset - boneChunks[i].DataOffset >= 68 : true))
+                    {
+                        scaleShear = new Matrix3(
+                            reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(),
+                            reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(),
+                            reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                    }
 
                     GrannyBone gb = new GrannyBone
                     {
                         Id = i,
                         ParentId = parent,
                         LocalPosition = pos,
-                        LocalRotation = rot
+                        LocalRotation = rot,
+                        LocalScaleShear = scaleShear
                     };
                     Bones.Add(gb);
-                    localBind[i] = Matrix4.CreateFromQuaternion(rot) * Matrix4.CreateTranslation(pos);
+                    localBind[i] = new Matrix4(scaleShear) * Matrix4.CreateFromQuaternion(rot) * Matrix4.CreateTranslation(pos);
                 }
 
                 // Compute worldBind in topological order (parents before children)
                 var children = new List<int>[boneChunks.Count];
                 for (int i = 0; i < boneChunks.Count; i++) children[i] = new List<int>();
-                int rootIdx = -1;
+                var roots = new List<int>();
                 for (int i = 0; i < boneChunks.Count; i++)
                 {
                     int parent = Bones[i].ParentId;
                     if (parent >= 0 && parent < boneChunks.Count && parent != i)
                         children[parent].Add(i);
                     else
-                        rootIdx = i;
+                        roots.Add(i);
                 }
 
-                // DFS from root to compute worldBind
+                // DFS from all roots to compute worldBind
                 void ComputeWorldBind(int idx)
                 {
                     int parent = Bones[idx].ParentId;
@@ -255,14 +265,17 @@ namespace UoFiddler.Plugin.Granny3D
                     else
                         worldBind[idx] = localBind[idx];
 
-                    Bones[idx].InverseBindMatrix = Matrix4.Invert(worldBind[idx]);
+                    if (Math.Abs(worldBind[idx].Determinant) > 1e-12f)
+                        Bones[idx].InverseBindMatrix = Matrix4.Invert(worldBind[idx]);
+                    else
+                        Bones[idx].InverseBindMatrix = Matrix4.Identity;
 
                     foreach (int child in children[idx])
                         ComputeWorldBind(child);
                 }
 
-                if (rootIdx >= 0)
-                    ComputeWorldBind(rootIdx);
+                foreach (int r in roots)
+                    ComputeWorldBind(r);
             }
 
             // Extract Boneties (0xCA5E0C00-0xCA5E0C0A) - bone object pointers and ties
@@ -440,14 +453,15 @@ namespace UoFiddler.Plugin.Granny3D
                 if (j < skinChunks.Count && skinChunks[j].DataSize != 0xFFFFFFFF)
                 {
                     reader.BaseStream.Seek(skinChunks[j].DataOffset, SeekOrigin.Begin);
-                    reader.ReadInt32(); // numVerts
+                    int numVerts = reader.ReadInt32(); // numVerts
                     int h1 = reader.ReadInt32();
-                    if (h1 >= 0 && h1 < 65536)
+                    if (numVerts > 0 && h1 >= 0 && h1 < 65536)
                         cnt = h1 + 1;
                 }
                 bindingBase[j + 1] = bindingBase[j] + cnt;
             }
-            bool usePerMeshTies = bindingBase[meshCount] == c0aChunks.Count;
+            bool usePerMeshTies = bindingBase[meshCount] == c0aChunks.Count ||
+                                  (bindingBase[meshCount] > 0 && bindingBase[meshCount] <= c0aChunks.Count);
             if (!usePerMeshTies)
                 for (int j = 0; j <= meshCount; j++)
                     bindingBase[j] = 0;
@@ -687,13 +701,22 @@ namespace UoFiddler.Plugin.Granny3D
                         int parent = reader.ReadInt32();
                         Vector3 pos = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
                         Quaternion rot = new Quaternion(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                        Matrix3 scaleShear = Matrix3.Identity;
+                        if (animBoneChunks[i].DataSize >= 68 || (i + 1 < animBoneChunks.Count ? animBoneChunks[i + 1].DataOffset - animBoneChunks[i].DataOffset >= 68 : true))
+                        {
+                            scaleShear = new Matrix3(
+                                reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(),
+                                reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(),
+                                reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                        }
 
                         GrannyBone gb = new GrannyBone
                         {
                             Id = i,
                             ParentId = parent,
                             LocalPosition = pos,
-                            LocalRotation = rot
+                            LocalRotation = rot,
+                            LocalScaleShear = scaleShear
                         };
                         Animation.Skeleton.Add(gb);
                     }
