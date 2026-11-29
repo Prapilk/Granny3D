@@ -26,6 +26,27 @@ namespace UoFiddler.Plugin.Granny3D
         Mount = 2      // mount the rider sits on -> occluder (only for mounted actions)
     }
 
+    [Flags]
+    public enum ClothZoneFlags
+    {
+        None        = 0,
+        Head        = 1 << 0,
+        Neck        = 1 << 1,
+        Shoulders   = 1 << 2,
+        UpperArms   = 1 << 3,
+        Forearms    = 1 << 4,
+        Hands       = 1 << 5,
+        Chest       = 1 << 6,
+        Belly       = 1 << 7,
+        Pelvis      = 1 << 8,
+        Thighs      = 1 << 9,
+        Legs        = 1 << 10,
+        Feet        = 1 << 11,
+        SkirtPreset = Thighs | Legs | Feet,
+        CapePreset  = Belly | Pelvis | Thighs | Legs | Feet,
+        All         = Head | Neck | Shoulders | UpperArms | Forearms | Hands | Chest | Belly | Pelvis | Thighs | Legs | Feet
+    }
+
     public class LoadedMesh
     {
         public string Name = string.Empty;
@@ -144,6 +165,7 @@ namespace UoFiddler.Plugin.Granny3D
         // distance constraints, and is pushed out of body bone capsules. This makes
         // the legs push the cloth instead of passing through it, looping with any anim.
         public bool IsCloth;
+        public ClothZoneFlags ClothZones = ClothZoneFlags.SkirtPreset;
         public bool RigidArmor;   // rigid armor: skinned, then projected out of body bone capsules (no verlet)
         public Vector3[] ClothPos;
         public Vector3[] ClothPrev;
@@ -152,8 +174,20 @@ namespace UoFiddler.Plugin.Granny3D
         public int[] ClothEdgeA;
         public int[] ClothEdgeB;
         public float[] ClothRest;
+        public int[] ClothActiveParticles; // Only particles with pinWeight < 0.999f (fast simulation)
+        public int[] ClothActiveEdges;     // Only edges with at least one non-rigid endpoint
+        public bool[] ClothIsSkirtParticle;// True for skirt particles (shape-memory anchored to Pelvis, never stretched legs)
         public int ClothSimIterations = 15;
         public float ClothGravity = 9.8f;
+
+        // Skirt / Dress elastic anti-stretch mode (Pelvis skinning + smooth Laplacian leg/foot capsule push-out)
+        public VertexInfluence[][] PreSkirtSkin;
+        public VertexInfluence[][] PreSkirtWrapSkin;
+        public bool IsSkirtMode;
+        public bool[] SkirtParticleMask;
+        public int[] SkirtRep;
+        public int[] SkirtAdjOffsets;
+        public int[] SkirtAdjList;
 
         // Position-weld map: vertices that sit at the same 3D position (double-sided
         // geometry / UV-seam duplicates) share one particle. Cloth Pos/Prev/Pin are
@@ -550,6 +584,10 @@ namespace UoFiddler.Plugin.Granny3D
         private bool _wrapPreviewBusy;
         private CheckBox chkCloth, chkRigidArmor, chkShowColliders, chkShowBones, chkClothHeatmap;
         private NumericUpDown nudClothClearance;
+        private GroupBox _grpClothZones;
+        private Dictionary<ClothZoneFlags, CheckBox> _clothZoneCheckBoxes = new Dictionary<ClothZoneFlags, CheckBox>();
+        private Button btnZonesSkirt, btnZonesAll, btnZonesNone, btnZonesCape;
+        private Button btnSkirtMode, btnSkirtRestore;
         private bool _showColliders, _showBones, _showClothHeatmap;
         private float _clothClearance = 0.008f; // 0.8 cm collision margin by default
         private int _debugLinesVao, _debugLinesVbo;
@@ -1575,11 +1613,12 @@ namespace UoFiddler.Plugin.Granny3D
             grpEquip = new GroupBox
             {
                 Text = Localization.Tr("grp_equip_adjust", "Ajustements & Retouches"),
-                Dock = DockStyle.Fill,
+                Dock = DockStyle.None,
+                Location = new Point(0, 0),
+                Size = new Size(1145, 558),
                 ForeColor = Color.Gainsboro,
                 Padding = new Padding(8)
             };
-            grpEquip.Controls.Add(new Label { Text = "Sélectionnez un mesh attaché dans « Meshes affiches »", Location = new Point(8, 20), Width = 380, ForeColor = Color.Gray });
 
             NumericUpDown MakeNud(int x, int y, decimal min, decimal max, decimal inc, int dec, int width = 90)
             {
@@ -1600,17 +1639,17 @@ namespace UoFiddler.Plugin.Granny3D
             }
             Button MakeRotBtn(string txt, int x, int y, NumericUpDown target, decimal delta)
             {
-                var b = new Button { Text = txt, Location = new Point(x, y), Width = 36, Height = 22, BackColor = Color.FromArgb(60, 60, 62), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
+                var b = new Button { Text = txt, Location = new Point(x, y), Width = 36, Height = 21, BackColor = Color.FromArgb(60, 60, 62), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
                 b.Click += (s, e) => { target.Value = Math.Max(target.Minimum, Math.Min(target.Maximum, target.Value + delta)); };
                 return b;
             }
 
-            lblEquipTarget = new Label { Text = "Cible : (aucun)", Location = new Point(8, 40), Width = 380, Height = 18, ForeColor = Color.Gainsboro };
+            lblEquipTarget = new Label { Text = "Cible : (sélectionnez un mesh dans « Meshes affichés »)", Location = new Point(8, 17), Width = 415, Height = 17, ForeColor = Color.Gainsboro };
 
-            grpEquip.Controls.Add(new Label { Text = "Miroir :", Location = new Point(8, 66), Width = 50, ForeColor = Color.Gainsboro });
-            cbMirrorX = new CheckBox { Text = "X", Location = new Point(66, 64), Width = 42, ForeColor = Color.Gainsboro };
-            cbMirrorY = new CheckBox { Text = "Y", Location = new Point(112, 64), Width = 42, ForeColor = Color.Gainsboro };
-            cbMirrorZ = new CheckBox { Text = "Z", Location = new Point(158, 64), Width = 42, ForeColor = Color.Gainsboro };
+            grpEquip.Controls.Add(new Label { Text = "Miroir :", Location = new Point(8, 40), Width = 48, ForeColor = Color.Gainsboro });
+            cbMirrorX = new CheckBox { Text = "X", Location = new Point(58, 38), Width = 38, ForeColor = Color.Gainsboro };
+            cbMirrorY = new CheckBox { Text = "Y", Location = new Point(98, 38), Width = 38, ForeColor = Color.Gainsboro };
+            cbMirrorZ = new CheckBox { Text = "Z", Location = new Point(138, 38), Width = 38, ForeColor = Color.Gainsboro };
             cbMirrorX.CheckedChanged += (s, e) => ApplyEquipControls();
             cbMirrorY.CheckedChanged += (s, e) => ApplyEquipControls();
             cbMirrorZ.CheckedChanged += (s, e) => ApplyEquipControls();
@@ -1618,73 +1657,124 @@ namespace UoFiddler.Plugin.Granny3D
             cbMirrorArms = new CheckBox
             {
                 Text = "Miroir sagittal D/G (Gants/Bras)",
-                Location = new Point(206, 64),
-                Width = 220,
+                Location = new Point(186, 38),
+                Width = 236,
                 ForeColor = Color.LightSkyBlue,
                 Font = new Font("Segoe UI", 8.25f, FontStyle.Bold)
             };
             cbMirrorArms.CheckedChanged += (s, e) => ApplyEquipControls();
             grpEquip.Controls.Add(cbMirrorArms);
 
-            grpEquip.Controls.Add(new Label { Text = "Rotation (°)", Location = new Point(8, 92), Width = 90, ForeColor = Color.Gainsboro });
-            grpEquip.Controls.Add(new Label { Text = "Décalage", Location = new Point(240, 92), Width = 90, ForeColor = Color.Gainsboro });
+            grpEquip.Controls.Add(new Label { Text = "Rotation (°)", Location = new Point(8, 63), Width = 90, ForeColor = Color.Gainsboro });
+            grpEquip.Controls.Add(new Label { Text = "Décalage", Location = new Point(240, 63), Width = 90, ForeColor = Color.Gainsboro });
 
-            nudRotX = MakeNud(30, 112, -360, 360, 5, 1);
-            nudRotY = MakeNud(30, 138, -360, 360, 5, 1);
-            nudRotZ = MakeNud(30, 164, -360, 360, 5, 1);
-            grpEquip.Controls.Add(new Label { Text = "X", Location = new Point(10, 116), Width = 18, ForeColor = Color.Gainsboro });
-            grpEquip.Controls.Add(new Label { Text = "Y", Location = new Point(10, 142), Width = 18, ForeColor = Color.Gainsboro });
-            grpEquip.Controls.Add(new Label { Text = "Z", Location = new Point(10, 168), Width = 18, ForeColor = Color.Gainsboro });
-            grpEquip.Controls.Add(MakeRotBtn("+90", 126, 112, nudRotX, 90));
-            grpEquip.Controls.Add(MakeRotBtn("-90", 166, 112, nudRotX, -90));
-            grpEquip.Controls.Add(MakeRotBtn("+90", 126, 138, nudRotY, 90));
-            grpEquip.Controls.Add(MakeRotBtn("-90", 166, 138, nudRotY, -90));
-            grpEquip.Controls.Add(MakeRotBtn("+90", 126, 164, nudRotZ, 90));
-            grpEquip.Controls.Add(MakeRotBtn("-90", 166, 164, nudRotZ, -90));
+            nudRotX = MakeNud(30, 81, -360, 360, 5, 1);
+            nudRotY = MakeNud(30, 104, -360, 360, 5, 1);
+            nudRotZ = MakeNud(30, 127, -360, 360, 5, 1);
+            grpEquip.Controls.Add(new Label { Text = "X", Location = new Point(10, 84), Width = 18, ForeColor = Color.Gainsboro });
+            grpEquip.Controls.Add(new Label { Text = "Y", Location = new Point(10, 107), Width = 18, ForeColor = Color.Gainsboro });
+            grpEquip.Controls.Add(new Label { Text = "Z", Location = new Point(10, 130), Width = 18, ForeColor = Color.Gainsboro });
+            grpEquip.Controls.Add(MakeRotBtn("+90", 126, 81, nudRotX, 90));
+            grpEquip.Controls.Add(MakeRotBtn("-90", 166, 81, nudRotX, -90));
+            grpEquip.Controls.Add(MakeRotBtn("+90", 126, 104, nudRotY, 90));
+            grpEquip.Controls.Add(MakeRotBtn("-90", 166, 104, nudRotY, -90));
+            grpEquip.Controls.Add(MakeRotBtn("+90", 126, 127, nudRotZ, 90));
+            grpEquip.Controls.Add(MakeRotBtn("-90", 166, 127, nudRotZ, -90));
 
-            nudOffX = MakeNud(262, 112, -100m, 100m, 0.01m, 3);
-            nudOffY = MakeNud(262, 138, -100m, 100m, 0.01m, 3);
-            nudOffZ = MakeNud(262, 164, -100m, 100m, 0.01m, 3);
-            grpEquip.Controls.Add(new Label { Text = "X", Location = new Point(242, 116), Width = 18, ForeColor = Color.Gainsboro });
-            grpEquip.Controls.Add(new Label { Text = "Y", Location = new Point(242, 142), Width = 18, ForeColor = Color.Gainsboro });
-            grpEquip.Controls.Add(new Label { Text = "Z", Location = new Point(242, 168), Width = 18, ForeColor = Color.Gainsboro });
+            nudOffX = MakeNud(262, 81, -100m, 100m, 0.01m, 3);
+            nudOffY = MakeNud(262, 104, -100m, 100m, 0.01m, 3);
+            nudOffZ = MakeNud(262, 127, -100m, 100m, 0.01m, 3);
+            grpEquip.Controls.Add(new Label { Text = "X", Location = new Point(242, 84), Width = 18, ForeColor = Color.Gainsboro });
+            grpEquip.Controls.Add(new Label { Text = "Y", Location = new Point(242, 107), Width = 18, ForeColor = Color.Gainsboro });
+            grpEquip.Controls.Add(new Label { Text = "Z", Location = new Point(242, 130), Width = 18, ForeColor = Color.Gainsboro });
 
-            // Uniform scale + per-axis scale: inflate/deflate a piece so the body no
-            // longer pokes through it (skinned armor) or resize a weapon.
-            grpEquip.Controls.Add(new Label { Text = "Échelle (globale)", Location = new Point(8, 200), Width = 120, ForeColor = Color.Gainsboro });
-            nudScale = MakeNud(140, 197, 0.00001m, 100m, 0.01m, 5);
+            // Uniform scale + Thickness on the same row (compact!)
+            grpEquip.Controls.Add(new Label { Text = "Échelle (glob.)", Location = new Point(8, 155), Width = 86, ForeColor = Color.Gainsboro });
+            nudScale = MakeNud(96, 152, 0.00001m, 100m, 0.01m, 5, 88);
 
-            grpEquip.Controls.Add(new Label { Text = "Échelle :", Location = new Point(8, 229), Width = 55, ForeColor = Color.Gainsboro });
-            nudScaleX = MakeNud(80, 226, 0.001m, 100m, 0.01m, 3, 68);
-            nudScaleY = MakeNud(168, 226, 0.001m, 100m, 0.01m, 3, 68);
-            nudScaleZ = MakeNud(256, 226, 0.001m, 100m, 0.01m, 3, 68);
-            grpEquip.Controls.Add(new Label { Text = "X", Location = new Point(66, 229), Width = 14, ForeColor = Color.Gray });
-            grpEquip.Controls.Add(new Label { Text = "Y", Location = new Point(154, 229), Width = 14, ForeColor = Color.Gray });
-            grpEquip.Controls.Add(new Label { Text = "Z", Location = new Point(242, 229), Width = 14, ForeColor = Color.Gray });
+            grpEquip.Controls.Add(new Label { Text = "Épaisseur :", Location = new Point(204, 155), Width = 68, ForeColor = Color.Gainsboro });
+            nudThickness = MakeNud(274, 152, -1m, 5m, 0.002m, 3, 76);
+            grpEquip.Controls.Add(new Label { Text = "0=auc.", Location = new Point(354, 155), Width = 54, ForeColor = Color.Gray });
 
-            // Thickness: push the piece outward along its normals (anti poke-through).
-            grpEquip.Controls.Add(new Label { Text = "Épaisseur (normale)", Location = new Point(8, 258), Width = 130, ForeColor = Color.Gainsboro });
-            nudThickness = MakeNud(140, 255, -1m, 5m, 0.002m, 3);
-            grpEquip.Controls.Add(new Label { Text = "0 = aucune", Location = new Point(240, 258), Width = 120, ForeColor = Color.Gray });
+            grpEquip.Controls.Add(new Label { Text = "Échelle :", Location = new Point(8, 180), Width = 55, ForeColor = Color.Gainsboro });
+            nudScaleX = MakeNud(80, 177, 0.001m, 100m, 0.01m, 3, 68);
+            nudScaleY = MakeNud(168, 177, 0.001m, 100m, 0.01m, 3, 68);
+            nudScaleZ = MakeNud(256, 177, 0.001m, 100m, 0.01m, 3, 68);
+            grpEquip.Controls.Add(new Label { Text = "X", Location = new Point(66, 180), Width = 14, ForeColor = Color.Gray });
+            grpEquip.Controls.Add(new Label { Text = "Y", Location = new Point(154, 180), Width = 14, ForeColor = Color.Gray });
+            grpEquip.Controls.Add(new Label { Text = "Z", Location = new Point(242, 180), Width = 14, ForeColor = Color.Gray });
 
-            // Real-time cloth simulation (capes / robes / skirts).
-            chkCloth = new CheckBox { Text = "Tissu (simulation)", Location = new Point(8, 284), Width = 135, ForeColor = Color.Gainsboro };
+            // ---- Outils rapides & Affichage Debug ----
+            btnEquipReset = new Button { Text = "↺ Réinitialiser", Location = new Point(8, 203), Width = 108, Height = 23, BackColor = Color.FromArgb(60, 60, 62), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
+            btnEquipReset.Click += (s, e) => ResetEquipControls();
+            grpEquip.Controls.Add(btnEquipReset);
+
+            btnDuplicateMirror = new Button { Text = "Dupliquer miroir (D ↔ G)", Location = new Point(122, 203), Width = 186, Height = 23, BackColor = Color.FromArgb(50, 75, 100), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
+            btnDuplicateMirror.Click += (s, e) => DuplicateMirrorSelectedMesh();
+            grpEquip.Controls.Add(btnDuplicateMirror);
+
+            chkShowBones = new CheckBox { Text = "🦴 Squelette", Location = new Point(316, 205), Width = 106, ForeColor = Color.Gold };
+            chkShowBones.CheckedChanged += (s, e) => { _showBones = chkShowBones.Checked; if (glControl != null && glControl.IsHandleCreated) glControl.Invalidate(); };
+            grpEquip.Controls.Add(chkShowBones);
+
+            btnSubdiv = new Button { Text = "Subdiviser (1 → 4)", Location = new Point(8, 229), Width = 146, Height = 23, BackColor = Color.FromArgb(60, 70, 60), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
+            btnSubdiv.Click += (s, e) => SubdivideSelectedMesh(false);
+            grpEquip.Controls.Add(btnSubdiv);
+
+            var btnSubdivSmooth = new Button { Text = "Subdiviser + Arrondir", Location = new Point(160, 229), Width = 148, Height = 23, BackColor = Color.FromArgb(65, 75, 65), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
+            btnSubdivSmooth.Click += (s, e) => SubdivideSelectedMesh(true);
+            grpEquip.Controls.Add(btnSubdivSmooth);
+
+            chkShowColliders = new CheckBox { Text = "👁 Colliders", Location = new Point(316, 231), Width = 106, ForeColor = Color.LightGreen };
+            chkShowColliders.CheckedChanged += (s, e) =>
+            {
+                _showColliders = chkShowColliders.Checked;
+                if (_chkColVisible != null && _chkColVisible.Checked != _showColliders)
+                    _chkColVisible.Checked = _showColliders;
+                if (glControl != null && glControl.IsHandleCreated) glControl.Invalidate();
+            };
+            grpEquip.Controls.Add(chkShowColliders);
+
+            grpEquip.Controls.Add(new Label { Text = "Rôle cutout :", Location = new Point(8, 258), Width = 86, ForeColor = Color.Gainsboro });
+            cmbCutoutRole = new ComboBox { Location = new Point(98, 255), Width = 324, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(50, 50, 54), ForeColor = Color.Gainsboro };
+            cmbCutoutRole.Items.AddRange(new object[] { "Body (corps visible)", "Accessory (découpe le corps)", "Mount (monture / occluder)" });
+            cmbCutoutRole.SelectedIndexChanged += CmbCutoutRole_SelectedIndexChanged;
+            grpEquip.Controls.Add(cmbCutoutRole);
+
+            // ---- Panneau dédié : Tissu ciblé par zones & Mode Jupe/Robe (entièrement visible au-dessus d'Infos Modèle !) ----
+            _grpClothZones = new GroupBox
+            {
+                Text = "🧵 Tissu, Robes & Zones Ciblées",
+                Location = new Point(8, 282),
+                Width = 416,
+                Height = 208,
+                ForeColor = Color.Cyan,
+                BackColor = Color.FromArgb(38, 38, 42)
+            };
+
+            // Ligne 1 : Modes principaux (aucun chevauchement)
+            chkCloth = new CheckBox { Text = "Tissu (simulation)", Location = new Point(10, 17), Width = 132, ForeColor = Color.White, Font = new Font("Segoe UI", 8.25f, FontStyle.Bold) };
             chkCloth.CheckedChanged += (s, e) => { if (!_suppressEquip) SetClothSelected(chkCloth.Checked); };
-            grpEquip.Controls.Add(chkCloth);
+            _grpClothZones.Controls.Add(chkCloth);
 
-            chkRigidArmor = new CheckBox { Text = "Armure rigide (collision)", Location = new Point(148, 284), Width = 165, ForeColor = Color.LightCoral };
+            chkRigidArmor = new CheckBox { Text = "Armure rigide", Location = new Point(146, 17), Width = 114, ForeColor = Color.LightCoral };
             chkRigidArmor.CheckedChanged += (s, e) => { if (!_suppressEquip) SetRigidArmorSelected(chkRigidArmor.Checked); };
-            grpEquip.Controls.Add(chkRigidArmor);
+            _grpClothZones.Controls.Add(chkRigidArmor);
 
-            grpEquip.Controls.Add(new Label { Text = "Grav.", Location = new Point(148, 286), Width = 34, ForeColor = Color.Gray });
-            nudClothGrav = MakeNud(182, 281, 0m, 30m, 0.5m, 2);
-            nudClothGrav.Width = 48;
+            chkClothHeatmap = new CheckBox { Text = "🎨 Zones Tissu", Location = new Point(268, 17), Width = 138, ForeColor = Color.Cyan };
+            chkClothHeatmap.CheckedChanged += (s, e) => { _showClothHeatmap = chkClothHeatmap.Checked; if (glControl != null && glControl.IsHandleCreated) glControl.Invalidate(); };
+            _grpClothZones.Controls.Add(chkClothHeatmap);
+
+            // Ligne 2 : Paramètres physiques & bake
+            _grpClothZones.Controls.Add(new Label { Text = "Grav.", Location = new Point(10, 42), Width = 36, ForeColor = Color.Silver });
+            nudClothGrav = MakeNud(46, 39, 0m, 30m, 0.5m, 2, 50);
             nudClothGrav.Value = 9.8m;
+            _grpClothZones.Controls.Add(nudClothGrav);
 
-            grpEquip.Controls.Add(new Label { Text = "Marge (cm) :", Location = new Point(236, 286), Width = 68, ForeColor = Color.Gray });
+            _grpClothZones.Controls.Add(new Label { Text = "Marge cm", Location = new Point(102, 42), Width = 58, ForeColor = Color.Silver });
             nudClothClearance = new NumericUpDown
             {
-                Location = new Point(306, 282), Width = 55,
+                Location = new Point(162, 39), Width = 48,
                 Minimum = 0m, Maximum = 15m, Increment = 0.5m, DecimalPlaces = 1,
                 Value = 0.8m,
                 BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle
@@ -1696,25 +1786,128 @@ namespace UoFiddler.Plugin.Granny3D
                     _nudColMargin.Value = nudClothClearance.Value;
                 if (glControl != null && glControl.IsHandleCreated) glControl.Invalidate();
             };
-            grpEquip.Controls.Add(nudClothClearance);
+            _grpClothZones.Controls.Add(nudClothClearance);
 
-            chkShowColliders = new CheckBox { Text = "👁 Colliders", Location = new Point(8, 312), Width = 100, ForeColor = Color.LightGreen };
-            chkShowColliders.CheckedChanged += (s, e) =>
+            _grpClothZones.Controls.Add(new Label { Text = "FPS", Location = new Point(218, 42), Width = 28, ForeColor = Color.Silver });
+            nudBakeFps = MakeNud(248, 39, 5m, 60m, 1m, 0, 46);
+            nudBakeFps.Value = 30m;
+            _grpClothZones.Controls.Add(nudBakeFps);
+
+            _grpClothZones.Controls.Add(new Label { Text = "Fondu%", Location = new Point(302, 42), Width = 50, ForeColor = Color.Silver });
+            nudLoopBlend = new NumericUpDown
             {
-                _showColliders = chkShowColliders.Checked;
-                if (_chkColVisible != null && _chkColVisible.Checked != _showColliders)
-                    _chkColVisible.Checked = _showColliders;
-                if (glControl != null && glControl.IsHandleCreated) glControl.Invalidate();
+                Location = new Point(354, 39), Width = 50,
+                Minimum = 0m, Maximum = 50m, Increment = 1m, DecimalPlaces = 0,
+                Value = 10m,
+                BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle
             };
-            grpEquip.Controls.Add(chkShowColliders);
+            nudLoopBlend.ValueChanged += (s, e) => ReblendClothBakes();
+            _grpClothZones.Controls.Add(nudLoopBlend);
 
-            chkShowBones = new CheckBox { Text = "🦴 Squelette", Location = new Point(112, 312), Width = 105, ForeColor = Color.Gold };
-            chkShowBones.CheckedChanged += (s, e) => { _showBones = chkShowBones.Checked; if (glControl != null && glControl.IsHandleCreated) glControl.Invalidate(); };
-            grpEquip.Controls.Add(chkShowBones);
+            // Ligne 3 : Raccourcis de zones (presets en 1 clic)
+            _grpClothZones.Controls.Add(new Label { Text = "Zones :", Location = new Point(10, 68), Width = 50, ForeColor = Color.LightSkyBlue, Font = new Font("Segoe UI", 8f, FontStyle.Bold) });
 
-            chkClothHeatmap = new CheckBox { Text = "🎨 Zones Tissu", Location = new Point(222, 312), Width = 145, ForeColor = Color.Cyan };
-            chkClothHeatmap.CheckedChanged += (s, e) => { _showClothHeatmap = chkClothHeatmap.Checked; if (glControl != null && glControl.IsHandleCreated) glControl.Invalidate(); };
-            grpEquip.Controls.Add(chkClothHeatmap);
+            btnZonesSkirt = new Button { Text = "👗 Jupe seule", Location = new Point(62, 64), Width = 98, Height = 22, BackColor = Color.FromArgb(55, 85, 115), ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 7.75f, FontStyle.Bold) };
+            btnZonesSkirt.Click += (s, e) => ApplyClothZonePreset(ClothZoneFlags.SkirtPreset);
+            _grpClothZones.Controls.Add(btnZonesSkirt);
+
+            btnZonesCape = new Button { Text = "🧥 Cape/Dos", Location = new Point(164, 64), Width = 94, Height = 22, BackColor = Color.FromArgb(65, 70, 95), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 7.75f) };
+            btnZonesCape.Click += (s, e) => ApplyClothZonePreset(ClothZoneFlags.CapePreset);
+            _grpClothZones.Controls.Add(btnZonesCape);
+
+            btnZonesAll = new Button { Text = "Tout", Location = new Point(262, 64), Width = 68, Height = 22, BackColor = Color.FromArgb(55, 65, 65), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 7.75f) };
+            btnZonesAll.Click += (s, e) => ApplyClothZonePreset(ClothZoneFlags.All);
+            _grpClothZones.Controls.Add(btnZonesAll);
+
+            btnZonesNone = new Button { Text = "Aucun", Location = new Point(334, 64), Width = 70, Height = 22, BackColor = Color.FromArgb(70, 55, 55), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 7.75f) };
+            btnZonesNone.Click += (s, e) => ApplyClothZonePreset(ClothZoneFlags.None);
+            _grpClothZones.Controls.Add(btnZonesNone);
+
+            // Grille 4 x 3 des 12 zones anatomiques (compacte et lisible)
+            _clothZoneCheckBoxes.Clear();
+            var zoneGrid = new (ClothZoneFlags Flag, string Label, int Col, int Row)[]
+            {
+                (ClothZoneFlags.Head,      "Tête",       0, 0),
+                (ClothZoneFlags.Neck,      "Cou",        1, 0),
+                (ClothZoneFlags.Shoulders, "Épaules",    2, 0),
+                (ClothZoneFlags.UpperArms, "Bras",       3, 0),
+                (ClothZoneFlags.Chest,     "Poitrine",   0, 1),
+                (ClothZoneFlags.Belly,     "Ventre",     1, 1),
+                (ClothZoneFlags.Pelvis,    "Bassin",     2, 1),
+                (ClothZoneFlags.Forearms,  "Avant-bras", 3, 1),
+                (ClothZoneFlags.Thighs,    "Cuisses",    0, 2),
+                (ClothZoneFlags.Legs,      "Jambes",     1, 2),
+                (ClothZoneFlags.Feet,      "Pieds",      2, 2),
+                (ClothZoneFlags.Hands,     "Mains",      3, 2)
+            };
+
+            foreach (var z in zoneGrid)
+            {
+                var cb = new CheckBox
+                {
+                    Text = z.Label,
+                    Location = new Point(12 + z.Col * 99, 90 + z.Row * 20),
+                    Width = 96,
+                    Height = 19,
+                    ForeColor = (z.Flag == ClothZoneFlags.Thighs || z.Flag == ClothZoneFlags.Legs || z.Flag == ClothZoneFlags.Feet)
+                        ? Color.LightCyan : Color.Gainsboro,
+                    Checked = (ClothZoneFlags.SkirtPreset & z.Flag) != 0
+                };
+                var flagCapture = z.Flag;
+                cb.CheckedChanged += (s, e) =>
+                {
+                    if (!_suppressEquip) OnClothZoneCheckboxChanged(flagCapture, cb.Checked);
+                };
+                _clothZoneCheckBoxes[z.Flag] = cb;
+                _grpClothZones.Controls.Add(cb);
+            }
+
+            // Ligne 5 : Recalculer (Bake) le tissu
+            btnClothBake = new Button
+            {
+                Text = "⚡ Recalculer le tissu (boucle sur l'action)",
+                Location = new Point(10, 152),
+                Width = 394,
+                Height = 23,
+                BackColor = Color.FromArgb(65, 58, 95),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 8f, FontStyle.Bold)
+            };
+            btnClothBake.Click += (s, e) => BakeCloth();
+            _grpClothZones.Controls.Add(btnClothBake);
+
+            // Ligne 6 : Mode Jupe / Robe SANS physique (Skinning Pelvis anti-étirement)
+            btnSkirtMode = new Button
+            {
+                Text = "👗 Mode Jupe / Robe (sans tissu — anti-étirement)",
+                Location = new Point(10, 179),
+                Width = 294,
+                Height = 23,
+                BackColor = Color.FromArgb(90, 52, 115),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 7.75f, FontStyle.Bold)
+            };
+            btnSkirtMode.FlatAppearance.BorderColor = Color.FromArgb(145, 95, 180);
+            btnSkirtMode.Click += (s, e) => ApplySkirtModeSelected();
+            _grpClothZones.Controls.Add(btnSkirtMode);
+
+            btnSkirtRestore = new Button
+            {
+                Text = "↩ Annuler",
+                Location = new Point(308, 179),
+                Width = 96,
+                Height = 23,
+                BackColor = Color.FromArgb(75, 52, 52),
+                ForeColor = Color.Gainsboro,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 7.75f)
+            };
+            btnSkirtRestore.Click += (s, e) => RestoreSkirtModeSelected();
+            _grpClothZones.Controls.Add(btnSkirtRestore);
+
+            grpEquip.Controls.Add(_grpClothZones);
 
             // ---- Advanced Skin Wrap panel (moved to the free space right of the mirror
             //      checkbox, where the old "Recaler" button was). "Skin wrap" applies the
@@ -1808,48 +2001,6 @@ namespace UoFiddler.Plugin.Granny3D
             nudSewForce.ValueChanged += (s, e) => { _sewShrinkForce = (float)nudSewForce.Value; OnClothingEffectParameterChanged(); };
             grpEquip.Controls.Add(nudSewForce);
             _nudSewForce = nudSewForce;
-
-            btnEquipReset = new Button { Text = "Réinitialiser", Location = new Point(30, 342), Width = 115, Height = 24, BackColor = Color.FromArgb(60, 60, 62), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
-            btnEquipReset.Click += (s, e) => ResetEquipControls();
-            grpEquip.Controls.Add(btnEquipReset);
-
-            btnDuplicateMirror = new Button { Text = "Dupliquer en miroir (D ↔ G)", Location = new Point(150, 342), Width = 195, Height = 24, BackColor = Color.FromArgb(50, 75, 100), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
-            btnDuplicateMirror.Click += (s, e) => DuplicateMirrorSelectedMesh();
-            grpEquip.Controls.Add(btnDuplicateMirror);
-
-            btnSubdiv = new Button { Text = "Subdiviser (1 → 4)  [plus de verts]", Location = new Point(30, 372), Width = 122, Height = 24, BackColor = Color.FromArgb(60, 70, 60), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
-            btnSubdiv.Click += (s, e) => SubdivideSelectedMesh(false);
-            grpEquip.Controls.Add(btnSubdiv);
-
-            var btnSubdivSmooth = new Button { Text = "Subdiviser + Arrondir", Location = new Point(158, 372), Width = 122, Height = 24, BackColor = Color.FromArgb(65, 75, 65), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
-            btnSubdivSmooth.Click += (s, e) => SubdivideSelectedMesh(true);
-            grpEquip.Controls.Add(btnSubdivSmooth);
-
-            // Bake the cloth once over the whole animation, then replay the cache.
-            grpEquip.Controls.Add(new Label { Text = "Calcul : frames/s", Location = new Point(8, 404), Width = 120, ForeColor = Color.Gray });
-            nudBakeFps = MakeNud(140, 401, 5m, 60m, 1m, 0);
-            nudBakeFps.Value = 30m;
-            grpEquip.Controls.Add(new Label { Text = "Fondu %", Location = new Point(238, 404), Width = 56, ForeColor = Color.Gray });
-            nudLoopBlend = new NumericUpDown
-            {
-                Location = new Point(296, 401), Width = 56,
-                Minimum = 0m, Maximum = 50m, Increment = 1m, DecimalPlaces = 0,
-                Value = 10m,
-                BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle
-            };
-            nudLoopBlend.ValueChanged += (s, e) => ReblendClothBakes();
-            grpEquip.Controls.Add(nudLoopBlend);
-            btnClothBake = new Button { Text = "Recalculer le tissu  (boucle sur l'action)", Location = new Point(30, 430), Width = 250, Height = 24, BackColor = Color.FromArgb(70, 60, 90), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
-            btnClothBake.Click += (s, e) => BakeCloth();
-            grpEquip.Controls.Add(btnClothBake);
-
-            // Manual cutout role for the selected mesh (auto-classified on load, editable
-            // here). Body = export target; Accessory = occluder that carves the body; Mount = mount occluder.
-            grpEquip.Controls.Add(new Label { Text = "Rôle cutout du mesh :", Location = new Point(8, 462), Width = 150, ForeColor = Color.Gainsboro });
-            cmbCutoutRole = new ComboBox { Location = new Point(160, 459), Width = 175, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(50, 50, 54), ForeColor = Color.Gainsboro };
-            cmbCutoutRole.Items.AddRange(new object[] { "Body (corps visible)", "Accessory (découpe le corps)", "Mount (monture / occluder)" });
-            cmbCutoutRole.SelectedIndexChanged += CmbCutoutRole_SelectedIndexChanged;
-            grpEquip.Controls.Add(cmbCutoutRole);
 
             btnBakeModifs = new Button
             {
@@ -2225,8 +2376,8 @@ namespace UoFiddler.Plugin.Granny3D
 
             grpEquip.Controls.Add(_grpSculptBrush);
 
-            grpEquip.Controls.AddRange(new Control[] { lblEquipTarget, cbMirrorX, cbMirrorY, cbMirrorZ, cbMirrorArms, nudRotX, nudRotY, nudRotZ, nudOffX, nudOffY, nudOffZ, nudScale, nudScaleX, nudScaleY,            nudScaleZ, nudThickness, chkCloth, nudClothGrav, btnSkinWrap, btnEquipReset, btnDuplicateMirror, btnSubdiv, 
-           nudBakeFps, nudLoopBlend, btnClothBake, cmbCutoutRole, btnBakeModifs, _grpSculptBrush,
+            grpEquip.Controls.AddRange(new Control[] { lblEquipTarget, cbMirrorX, cbMirrorY, cbMirrorZ, cbMirrorArms, nudRotX, nudRotY, nudRotZ, nudOffX, nudOffY, nudOffZ, nudScale, nudScaleX, nudScaleY, nudScaleZ, nudThickness, btnSkinWrap, btnEquipReset, btnDuplicateMirror, btnSubdiv,
+           cmbCutoutRole, btnBakeModifs, _grpSculptBrush, _grpClothZones,
            cmbWrapSource, cmbWrapAlgo, cmbWrapFalloff, nudWrapK, nudWrapRadius, nudWrapMaxBones,
            chkWrapAnatomical, chkWrapLive, btnWrapPreview, btnWrapApply, btnWrapCancel, lblWrapInfo });
 
@@ -8889,6 +9040,28 @@ namespace UoFiddler.Plugin.Granny3D
                 if (chkCloth != null) chkCloth.Checked = ok && lm.IsCloth;
                 if (chkRigidArmor != null) chkRigidArmor.Checked = ok && lm.RigidArmor;
                 if (nudClothGrav != null) SetNud(nudClothGrav, ok ? lm.ClothGravity : 9.8f);
+                if (btnZonesSkirt != null) btnZonesSkirt.Enabled = enableEquip;
+                if (btnZonesCape != null) btnZonesCape.Enabled = enableEquip;
+                if (btnZonesAll != null) btnZonesAll.Enabled = enableEquip;
+                if (btnZonesNone != null) btnZonesNone.Enabled = enableEquip;
+                if (btnSkirtMode != null)
+                {
+                    btnSkirtMode.Enabled = enableEquip;
+                    btnSkirtMode.BackColor = (ok && lm.IsSkirtMode) ? Color.FromArgb(45, 115, 70) : Color.FromArgb(90, 52, 115);
+                    btnSkirtMode.Text = (ok && lm.IsSkirtMode)
+                        ? "👗 Mode Jupe / Robe ACTIF (sans étirement)"
+                        : "👗 Mode Jupe / Robe (sans tissu — anti-étirement)";
+                }
+                if (btnSkirtRestore != null) btnSkirtRestore.Enabled = ok && lm.IsSkirtMode;
+                if (_clothZoneCheckBoxes != null)
+                {
+                    ClothZoneFlags zones = ok ? lm.ClothZones : ClothZoneFlags.SkirtPreset;
+                    foreach (var kv in _clothZoneCheckBoxes)
+                    {
+                        kv.Value.Enabled = enableEquip;
+                        kv.Value.Checked = (zones & kv.Key) != 0;
+                    }
+                }
                 if (cmbCutoutRole != null)
                 {
                     int roleIdx = ok ? (int)lm.CutoutRole : 0;
@@ -13235,10 +13408,17 @@ namespace UoFiddler.Plugin.Granny3D
             {
                 var clm = _loadedMeshes[ci];
                 if (!clm.IsCloth || clm.ClothPos == null) continue;
-                if (clm.ClothBake != null && ReferenceEquals(clm.ClothBakeAnim, _currentAnimation))
-                    ApplyBakeCloth(clm, t);
-                else
-                    StepClothForMesh(clm, _clothDt);
+                try
+                {
+                    if (clm.ClothBake != null && ReferenceEquals(clm.ClothBakeAnim, _currentAnimation))
+                        ApplyBakeCloth(clm, t);
+                    else
+                        StepClothForMesh(clm, _clothDt);
+                }
+                catch (Exception ex)
+                {
+                    Log($"Erreur simulation tissu sur '{clm.Name}' : {ex.Message}");
+                }
             }
 
             RefreshVertexBuffers(!_playing);
@@ -13281,12 +13461,39 @@ namespace UoFiddler.Plugin.Granny3D
             foreach (var mm in _loadedMeshes)
                 if (mm.CutoutRole == MeshCutoutRole.Mount) return;
 
-            // Mesure sur les SOMMETS skinnés (les os auxiliaires fixes à Z=0 faussent une mesure par os).
+            // Priorité stricte au corps du personnage (h_male / h_female / créature de base) :
+            // Un accessoire ou vêtement (ex: robe de mariée avec squelette) ne doit JAMAIS
+            // faire monter/descendre le squelette du personnage !
+            bool hasCharBody = false;
+            bool hasAnyBody = false;
+            foreach (var lm in _loadedMeshes)
+            {
+                if (lm.Hidden || lm.Skin == null || lm.SkinMatrices == null || lm.BaseVertices == null) continue;
+                if (lm.CutoutRole == MeshCutoutRole.Mount || lm.HasAttachMatrix || lm.IsCloth || lm.IsSkirtMode) continue;
+                if (lm.CutoutRole == MeshCutoutRole.Body)
+                {
+                    hasAnyBody = true;
+                    if (!string.IsNullOrEmpty(lm.CharSlot)) hasCharBody = true;
+                }
+            }
+
+            // Mesure sur les SOMMETS skinnés du corps de référence uniquement
             float bindMin = float.MaxValue, animMin = float.MaxValue;
             foreach (var lm in _loadedMeshes)
             {
                 if (lm.Hidden || lm.Skin == null || lm.SkinMatrices == null || lm.BaseVertices == null) continue;
                 if (lm.CutoutRole == MeshCutoutRole.Mount || lm.HasAttachMatrix) continue;
+                if (hasCharBody)
+                {
+                    // Exclure tout vêtement/accessoire ajouté (même s'il possède un squelette complet)
+                    if (lm.CutoutRole != MeshCutoutRole.Body || string.IsNullOrEmpty(lm.CharSlot) || lm.IsCloth || lm.IsSkirtMode) continue;
+                }
+                else if (hasAnyBody)
+                {
+                    // Exclure les accessoires et tissus
+                    if (lm.CutoutRole != MeshCutoutRole.Body || lm.IsCloth || lm.IsSkirtMode) continue;
+                }
+
                 int vc = Math.Min(lm.BaseVertices.Length, lm.Skin.Length);
                 int bc = lm.SkinMatrices.Length;
                 for (int v = 0; v < vc; v++)
@@ -14398,6 +14605,7 @@ namespace UoFiddler.Plugin.Granny3D
             lm.ClothPrev = (Vector3[])rest.Clone();
             lm.ClothPin = new bool[P];
             lm.ClothPinWeight = new float[P];
+            lm.ClothIsSkirtParticle = new bool[P];
 
             float minZ = float.MaxValue, maxZ = float.MinValue;
             for (int p = 0; p < P; p++) { float z = rest[p].Z; if (z < minZ) minZ = z; if (z > maxZ) maxZ = z; }
@@ -14406,17 +14614,24 @@ namespace UoFiddler.Plugin.Granny3D
             bool hasSkin = (lm.WrapSkin != null && lm.WrapSkin.Length > 0) ||
                            (lm.Skin != null && lm.Skin.Length > 0);
 
+            ClothZoneFlags activeZones = lm.ClothZones;
+
             for (int p = 0; p < P; p++)
             {
                 int v = rep[p];
-                float w = 0f;
+                float w = 1.0f; // Par défaut rigide (hors zone tissu)
+                bool isSkirtPart = false;
 
-                // Anchors: neck / collar / top seam of the shoulders is 100% pinned (like a hanger).
+                // Anchors: neck / collar / top seam of the shoulders is 100% pinned (like a hanger) when All zones are checked.
                 bool isCollar = height > 0.8f
                     ? (rest[p].Z >= (maxZ - 0.05f * height))
                     : (rest[p].Z >= (maxZ - 0.10f * height));
 
-                if (hasSkin && v >= 0)
+                if (activeZones == ClothZoneFlags.None)
+                {
+                    w = 1.0f;
+                }
+                else if (hasSkin && v >= 0)
                 {
                     var infs = (lm.WrapSkin != null && v < lm.WrapSkin.Length)
                         ? lm.WrapSkin[v]
@@ -14430,117 +14645,64 @@ namespace UoFiddler.Plugin.Granny3D
 
                     if (infs != null && infs.Length > 0 && boneList != null)
                     {
-                        float upperBodyWeight = 0f;
-                        float shoulderWeight = 0f;
-                        float upperArmWeight = 0f;
-                        float forearmWeight = 0f;
-                        float handWeight = 0f;
-                        float legWeight = 0f;
-                        float neckWeight = 0f;
+                        float selectedWeight = 0f;
+                        float rigidWeight = 0f;
+                        float legZoneWeight = 0f;
 
                         for (int k = 0; k < infs.Length; k++)
                         {
                             int bid = infs[k].BoneId;
                             if (bid >= 0 && bid < boneList.Count)
                             {
-                                string bName = boneList[bid].Name;
-                                if (IsNeckBone(bName))
-                                    neckWeight += infs[k].Weight;
-                                else if (IsShoulderBone(bName))
-                                    shoulderWeight += infs[k].Weight;
-                                else if (IsUpperArmBone(bName))
-                                    upperArmWeight += infs[k].Weight;
-                                else if (IsForearmBone(bName))
-                                    forearmWeight += infs[k].Weight;
-                                else if (IsHandBone(bName))
-                                    handWeight += infs[k].Weight;
-                                else if (IsTorsoBone(bName) || IsPelvisBone(bName))
-                                    upperBodyWeight += infs[k].Weight;
-                                else if (IsLegBone(bName))
-                                    legWeight += infs[k].Weight;
+                                ClothZoneFlags z = ClassifyBoneToClothZone(boneList[bid].Name);
+                                if ((z & ClothZoneFlags.SkirtPreset) != 0)
+                                    legZoneWeight += infs[k].Weight;
+                                if (z != ClothZoneFlags.None && (activeZones & z) != 0)
+                                    selectedWeight += infs[k].Weight;
+                                else
+                                    rigidWeight += infs[k].Weight;
                             }
                         }
 
-                        float relZ = (rest[p].Z - minZ) / height;
-                        if (neckWeight > 0.4f || isCollar)
+                        float totalW = selectedWeight + rigidWeight;
+                        float clothRatio = totalW > 1e-5f ? (selectedWeight / totalW) : 0f;
+                        isSkirtPart = (totalW > 1e-5f && (legZoneWeight / totalW) > 0.15f);
+
+                        if (activeZones == ClothZoneFlags.All && isCollar)
                         {
-                            w = 1.0f; // Rigid anchor at neck/collar line / hood top
+                            w = 1.0f; // Toujours ancrer le col si "Tout" est coché
                         }
-                        else if (shoulderWeight > 0.35f)
+                        else if (clothRatio <= 0.05f)
                         {
-                            // Shoulder seam: attached to shoulder joint
-                            w = 0.85f;
+                            w = 1.0f; // Zone non cochée : 100% skinning rigide (aucun calcul physique)
                         }
-                        else if (upperArmWeight > 0.20f)
+                        else if (clothRatio < 0.85f)
                         {
-                            // Upper arm: follows bicep/tricep movement
-                            w = 0.70f;
-                        }
-                        else if (forearmWeight > 0.15f)
-                        {
-                            // Forearm: follows forearm and elbow movement firmly
-                            w = 0.60f;
-                        }
-                        else if (handWeight > 0.15f)
-                        {
-                            // Wrist / cuff / bell sleeve: follows wrist movement, with 55% cloth freedom to drape & sway
-                            w = 0.45f;
-                        }
-                        else if (upperBodyWeight > 0.30f || relZ >= 0.50f)
-                        {
-                            // Torso / chest / ribs / waist
-                            if (relZ >= 0.70f)
-                                w = 0.80f; // Upper chest & back
-                            else if (relZ >= 0.50f)
-                                w = 0.70f; // Abdomen & waistline
-                            else
-                                w = 0.65f; // Upper pelvis
-                        }
-                        else if (legWeight > 0.15f || relZ < 0.50f)
-                        {
-                            // Thighs, knees, lower skirt, pants: firmly follow hip and leg cadence
-                            if (relZ >= 0.38f)
-                                w = 0.60f; // Upper thighs / hips
-                            else if (relZ >= 0.22f)
-                                w = 0.50f; // Mid thigh & knees (firmly follows knee stride!)
-                            else
-                                w = 0.40f; // Knees, shins, hem (follows stride with 60% cloth freedom to billow and drape!)
+                            // Couture / transition douce entre zone rigide (ex: taille) et zone tissu (ex: jupe)
+                            w = Math.Clamp(1.0f - clothRatio, 0.10f, 0.95f);
                         }
                         else
                         {
-                            w = 0.45f;
+                            w = 0.0f;
                         }
                     }
                     else
                     {
-                        // Fallback vertical height gradient
                         float relZ = (rest[p].Z - minZ) / height;
-                        if (isCollar || relZ >= 0.88f)
-                            w = 1.0f;
-                        else if (relZ >= 0.60f)
-                            w = 0.70f;
-                        else if (relZ >= 0.35f)
-                            w = 0.55f;
-                        else
-                            w = 0.40f;
+                        isSkirtPart = relZ < 0.45f;
+                        w = FallbackClothWeightByHeight(relZ, isCollar, activeZones);
                     }
                 }
                 else
                 {
-                    // Non-skinned piece (e.g. cape or attached accessory)
                     float relZ = (rest[p].Z - minZ) / height;
-                    if (isCollar || relZ >= 0.88f)
-                        w = 1.0f;
-                    else if (relZ >= 0.60f)
-                        w = 0.70f;
-                    else if (relZ >= 0.35f)
-                        w = 0.55f;
-                    else
-                        w = 0.40f;
+                    isSkirtPart = relZ < 0.45f;
+                    w = FallbackClothWeightByHeight(relZ, isCollar, activeZones);
                 }
 
                 lm.ClothPinWeight[p] = w;
                 lm.ClothPin[p] = (w >= 0.999f);
+                lm.ClothIsSkirtParticle[p] = isSkirtPart;
             }
 
             // Edges from the triangle corners, remapped to particles (deduplicated).
@@ -14591,6 +14753,529 @@ namespace UoFiddler.Plugin.Granny3D
                     lm.ClothPinWeight[p] = 1.0f;
                 }
             }
+
+            // Pré-filtrer les particules et arêtes actives (zones tissu cochées uniquement)
+            // pour accélérer drastiquement StepClothForMesh et PushOutOfCapsules.
+            var activeParticles = new List<int>(P);
+            for (int p = 0; p < P; p++)
+            {
+                if (lm.ClothPinWeight[p] < 0.999f)
+                    activeParticles.Add(p);
+            }
+            lm.ClothActiveParticles = activeParticles.ToArray();
+
+            var activeEdges = new List<int>(lm.ClothEdgeA.Length);
+            for (int e = 0; e < lm.ClothEdgeA.Length; e++)
+            {
+                if (lm.ClothPinWeight[lm.ClothEdgeA[e]] < 0.999f || lm.ClothPinWeight[lm.ClothEdgeB[e]] < 0.999f)
+                    activeEdges.Add(e);
+            }
+            lm.ClothActiveEdges = activeEdges.ToArray();
+        }
+
+        private static ClothZoneFlags ClassifyBoneToClothZone(string bName)
+        {
+            if (string.IsNullOrEmpty(bName)) return ClothZoneFlags.None;
+            string l = bName.ToLowerInvariant();
+            if (l.Contains("head") || l.Contains("skull") || l.Contains("jaw") || l.Contains("ear")) return ClothZoneFlags.Head;
+            if (l.Contains("neck")) return ClothZoneFlags.Neck;
+            if (IsShoulderBone(bName)) return ClothZoneFlags.Shoulders;
+            if (IsHandBone(bName)) return ClothZoneFlags.Hands;
+            if (IsForearmBone(bName)) return ClothZoneFlags.Forearms;
+            if (IsUpperArmBone(bName)) return ClothZoneFlags.UpperArms;
+            if (IsFootBone(bName)) return ClothZoneFlags.Feet;
+            if (IsCalfBone(bName)) return ClothZoneFlags.Legs;
+            if (IsThighBone(bName)) return ClothZoneFlags.Thighs;
+            if (IsPelvisBone(bName)) return ClothZoneFlags.Pelvis;
+            if (l.Contains("spine2") || l.Contains("spine3") || l.Contains("chest") || l.Contains("rib") || l.Contains("breast")) return ClothZoneFlags.Chest;
+            if (IsTorsoBone(bName)) return ClothZoneFlags.Belly;
+            return ClothZoneFlags.None;
+        }
+
+        private static float FallbackClothWeightByHeight(float relZ, bool isCollar, ClothZoneFlags activeZones)
+        {
+            if (activeZones == ClothZoneFlags.None) return 1.0f;
+            if (activeZones == ClothZoneFlags.All && isCollar) return 1.0f;
+
+            ClothZoneFlags z;
+            if (relZ >= 0.88f) z = ClothZoneFlags.Head | ClothZoneFlags.Neck;
+            else if (relZ >= 0.68f) z = ClothZoneFlags.Chest | ClothZoneFlags.Shoulders;
+            else if (relZ >= 0.54f) z = ClothZoneFlags.Belly;
+            else if (relZ >= 0.44f) z = ClothZoneFlags.Pelvis;
+            else if (relZ >= 0.28f) z = ClothZoneFlags.Thighs;
+            else if (relZ >= 0.10f) z = ClothZoneFlags.Legs;
+            else z = ClothZoneFlags.Feet;
+
+            return (activeZones & z) != 0 ? 0.0f : 1.0f;
+        }
+
+        private void ApplyClothZonePreset(ClothZoneFlags preset)
+        {
+            var indices = GetSelectedMeshIndices();
+            if (indices.Count == 0) return;
+
+            _suppressEquip = true;
+            try
+            {
+                foreach (var kv in _clothZoneCheckBoxes)
+                    kv.Value.Checked = (preset & kv.Key) != 0;
+            }
+            finally { _suppressEquip = false; }
+
+            foreach (int idx in indices)
+            {
+                var lm = _loadedMeshes[idx];
+                lm.ClothZones = preset;
+                lm.ClothBake = null;
+                lm.ClothBakeRaw = null;
+                if (lm.IsCloth)
+                {
+                    BuildClothFromMesh(lm);
+                    // Resnap particles to current animated pose
+                    if (lm.ClothPos != null)
+                    {
+                        for (int p = 0; p < lm.ClothPos.Length; p++)
+                        {
+                            Vector3 t = ClothPinTarget(lm, p);
+                            lm.ClothPos[p] = t;
+                            lm.ClothPrev[p] = t;
+                        }
+                    }
+                }
+            }
+
+            if (chkClothHeatmap != null && !chkClothHeatmap.Checked)
+                chkClothHeatmap.Checked = true; // Montre immédiatement les zones ciblées
+
+            RefreshVertexBuffers(true);
+            glControl?.Invalidate();
+            Log($"Zones tissu appliquées : {preset}");
+        }
+
+        private void OnClothZoneCheckboxChanged(ClothZoneFlags flag, bool isChecked)
+        {
+            var indices = GetSelectedMeshIndices();
+            if (indices.Count == 0) return;
+
+            foreach (int idx in indices)
+            {
+                var lm = _loadedMeshes[idx];
+                if (isChecked) lm.ClothZones |= flag;
+                else lm.ClothZones &= ~flag;
+
+                lm.ClothBake = null;
+                lm.ClothBakeRaw = null;
+                if (lm.IsCloth)
+                {
+                    BuildClothFromMesh(lm);
+                    if (lm.ClothPos != null)
+                    {
+                        for (int p = 0; p < lm.ClothPos.Length; p++)
+                        {
+                            Vector3 t = ClothPinTarget(lm, p);
+                            lm.ClothPos[p] = t;
+                            lm.ClothPrev[p] = t;
+                        }
+                    }
+                }
+            }
+
+            RefreshVertexBuffers(true);
+            glControl?.Invalidate();
+        }
+
+        private void ApplySkirtModeSelected()
+        {
+            var indices = GetSelectedMeshIndices();
+            if (indices.Count == 0)
+            {
+                MessageBox.Show("Sélectionnez d'abord la robe / jupe dans « Meshes affichés ».", "Mode Jupe / Robe", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            int totalModifiedVerts = 0;
+            int meshesProcessed = 0;
+
+            foreach (int idx in indices)
+            {
+                var lm = _loadedMeshes[idx];
+                var activeSkin = (lm.WrapSkin != null && lm.WrapSkin.Length > 0) ? lm.WrapSkin : lm.Skin;
+                var boneList = (lm.WrapSkin != null && lm.WrapSource != null) ? lm.WrapSource.Bones : lm.Bones;
+                if (boneList == null || boneList.Count == 0)
+                {
+                    var host = _loadedMeshes.Find(m => !ReferenceEquals(m, lm) && m.Bones != null && m.Bones.Count >= 2);
+                    if (host != null) boneList = host.Bones;
+                }
+
+                if (activeSkin == null || boneList == null || boneList.Count == 0) continue;
+
+                // Trouver l'os Bassin (Pelvis) de référence
+                int pelvisIdx = boneList.FindIndex(b => b.Name.IndexOf("pelvis", StringComparison.OrdinalIgnoreCase) >= 0);
+                if (pelvisIdx < 0) pelvisIdx = boneList.FindIndex(b => IsPelvisBone(b.Name));
+                if (pelvisIdx < 0) pelvisIdx = boneList.FindIndex(b => IsTorsoBone(b.Name));
+                if (pelvisIdx < 0) continue;
+
+                // Sauvegarde non-destructive avant modification
+                if (!lm.IsSkirtMode)
+                {
+                    lm.PreSkirtSkin = CloneSkinArray(lm.Skin);
+                    lm.PreSkirtWrapSkin = CloneSkinArray(lm.WrapSkin);
+                }
+
+                int modifiedHere = 0;
+                var newSkin = new VertexInfluence[activeSkin.Length][];
+                var vertWasLeg = new bool[activeSkin.Length];
+
+                for (int v = 0; v < activeSkin.Length; v++)
+                {
+                    var infs = activeSkin[v];
+                    if (infs == null || infs.Length == 0)
+                    {
+                        newSkin[v] = infs;
+                        continue;
+                    }
+
+                    float legWeight = 0f;
+                    var kept = new Dictionary<int, float>();
+
+                    for (int k = 0; k < infs.Length; k++)
+                    {
+                        int bid = infs[k].BoneId;
+                        float w = infs[k].Weight;
+                        if (w <= 1e-6f) continue;
+
+                        if (bid >= 0 && bid < boneList.Count && IsLegBone(boneList[bid].Name))
+                        {
+                            legWeight += w;
+                        }
+                        else
+                        {
+                            if (kept.ContainsKey(bid)) kept[bid] += w;
+                            else kept[bid] = w;
+                        }
+                    }
+
+                    if (legWeight > 1e-4f)
+                    {
+                        vertWasLeg[v] = true;
+                        // Transférer tous les poids des jambes (Cuisses/Mollets/Pieds) vers le Bassin (Pelvis)
+                        // => Zéro étirement entre la jambe gauche et la jambe droite !
+                        if (kept.ContainsKey(pelvisIdx)) kept[pelvisIdx] += legWeight;
+                        else kept[pelvisIdx] = legWeight;
+
+                        float sum = 0f;
+                        foreach (var kv in kept) sum += kv.Value;
+                        var arr = new List<VertexInfluence>(kept.Count);
+                        foreach (var kv in kept.OrderByDescending(x => x.Value))
+                        {
+                            arr.Add(new VertexInfluence { BoneId = kv.Key, Weight = sum > 1e-5f ? kv.Value / sum : kv.Value });
+                        }
+                        newSkin[v] = arr.ToArray();
+                        modifiedHere++;
+                    }
+                    else
+                    {
+                        newSkin[v] = (VertexInfluence[])infs.Clone();
+                    }
+                }
+
+                if (lm.WrapSkin != null && lm.WrapSkin.Length > 0) lm.WrapSkin = newSkin;
+                else lm.Skin = newSkin;
+
+                lm.IsSkirtMode = true;
+                BuildSkirtAdjacency(lm, vertWasLeg);
+                totalModifiedVerts += modifiedHere;
+                meshesProcessed++;
+
+                if (lm.IsCloth)
+                {
+                    lm.ClothBake = null;
+                    lm.ClothBakeRaw = null;
+                    BuildClothFromMesh(lm);
+                }
+            }
+
+            LoadEquipControlsFromMesh();
+            RefreshVertexBuffers(true);
+            glControl?.Invalidate();
+            Log($"Mode Jupe / Robe élastique activé sur {meshesProcessed} mesh(es) ({totalModifiedVerts} sommets jupe : volume préservé + collisions jambes/pieds lissées).");
+        }
+
+        private static void BuildSkirtAdjacency(LoadedMesh lm, bool[] vertWasLeg)
+        {
+            if (lm.BaseVertices == null || lm.BaseVertices.Length == 0) return;
+            if (lm.Weld == null || lm.Weld.Length != lm.BaseVertices.Length) BuildWeld(lm);
+            int P = Math.Max(1, lm.WeldCount);
+
+            var rep = new int[P];
+            var mask = new bool[P];
+            for (int p = 0; p < P; p++) rep[p] = -1;
+
+            for (int v = 0; v < lm.Weld.Length; v++)
+            {
+                int p = lm.Weld[v];
+                if (p < 0 || p >= P) continue;
+                if (rep[p] < 0) rep[p] = v;
+                if (vertWasLeg != null && v < vertWasLeg.Length && vertWasLeg[v]) mask[p] = true;
+            }
+            for (int p = 0; p < P; p++) if (rep[p] < 0) rep[p] = 0;
+
+            var adj = new HashSet<int>[P];
+            for (int p = 0; p < P; p++) adj[p] = new HashSet<int>();
+
+            int[] idxArr = lm.CornerVertex ?? lm.Indices;
+            if (idxArr != null)
+            {
+                for (int t = 0; t + 2 < idxArr.Length; t += 3)
+                {
+                    int p0 = WeldOf(lm, idxArr[t]);
+                    int p1 = WeldOf(lm, idxArr[t + 1]);
+                    int p2 = WeldOf(lm, idxArr[t + 2]);
+                    if (p0 < 0 || p1 < 0 || p2 < 0 || p0 >= P || p1 >= P || p2 >= P) continue;
+                    if (p0 != p1) { adj[p0].Add(p1); adj[p1].Add(p0); }
+                    if (p1 != p2) { adj[p1].Add(p2); adj[p2].Add(p1); }
+                    if (p2 != p0) { adj[p2].Add(p0); adj[p0].Add(p2); }
+                }
+            }
+
+            var offsets = new int[P + 1];
+            int totalAdj = 0;
+            for (int p = 0; p < P; p++) { offsets[p] = totalAdj; totalAdj += adj[p].Count; }
+            offsets[P] = totalAdj;
+
+            var list = new int[totalAdj];
+            int cur = 0;
+            for (int p = 0; p < P; p++)
+            {
+                foreach (int nb in adj[p]) list[cur++] = nb;
+            }
+
+            lm.SkirtRep = rep;
+            lm.SkirtParticleMask = mask;
+            lm.SkirtAdjOffsets = offsets;
+            lm.SkirtAdjList = list;
+        }
+
+        private Vector2 GetPelvisCenterXY(LoadedMesh lm)
+        {
+            var host = _loadedMeshes.Find(m => !ReferenceEquals(m, lm) && m.WorldMatrices != null && m.Bones != null && m.Bones.Count >= 2);
+            if (host == null) host = lm;
+            if (host != null && host.WorldMatrices != null && host.Bones != null)
+            {
+                int pelvisIdx = host.Bones.FindIndex(b => b.Name.IndexOf("pelvis", StringComparison.OrdinalIgnoreCase) >= 0);
+                if (pelvisIdx < 0) pelvisIdx = host.Bones.FindIndex(b => IsPelvisBone(b.Name));
+                if (pelvisIdx >= 0 && pelvisIdx < host.WorldMatrices.Length)
+                {
+                    var m = host.WorldMatrices[pelvisIdx];
+                    return new Vector2(m.M41, m.M42);
+                }
+            }
+            return Vector2.Zero;
+        }
+
+        private static Vector3 PushPointOutOfCapsules(Vector3 p, Vector2 outDirXY, List<ClothCapsule> caps, float extraMargin)
+        {
+            bool hasOut = outDirXY.LengthSquared > 1e-4f;
+            if (hasOut) outDirXY = outDirXY.Normalized();
+            Vector2 perpXY = hasOut ? new Vector2(-outDirXY.Y, outDirXY.X) : Vector2.Zero;
+
+            for (int c = 0; c < caps.Count; c++)
+            {
+                Vector3 ab = caps[c].B - caps[c].A;
+                float abLen2 = ab.LengthSquared;
+                if (abLen2 < 1e-8f) continue;
+                float t = Math.Clamp(Vector3.Dot(p - caps[c].A, ab) / abLen2, 0f, 1f);
+                Vector3 closest = caps[c].A + ab * t;
+                Vector3 d = p - closest;
+                float r = caps[c].RA + (caps[c].RB - caps[c].RA) * t + extraMargin;
+
+                float sx = caps[c].ScaleX > 0.1f ? caps[c].ScaleX : 1f;
+                float sy = caps[c].ScaleY > 0.1f ? caps[c].ScaleY : 1f;
+
+                float dxNorm = d.X / sx;
+                float dyNorm = d.Y / sy;
+                float distNorm = (float)Math.Sqrt(dxNorm * dxNorm + dyNorm * dyNorm + d.Z * d.Z);
+
+                if (distNorm < r)
+                {
+                    Vector3 pushDir = distNorm > 1e-4f
+                        ? new Vector3((dxNorm / distNorm) * sx, (dyNorm / distNorm) * sy, d.Z / distNorm)
+                        : new Vector3(hasOut ? outDirXY.X : 0f, hasOut ? outDirXY.Y : sy, 0f);
+
+                    // Anti-tunneling : si la capsule pousse vers l'intérieur/arrière de la jambe,
+                    // forcer la poussée vers l'extérieur de la robe (outDirXY) !
+                    if (hasOut && (pushDir.X * outDirXY.X + pushDir.Y * outDirXY.Y) < 0.15f)
+                    {
+                        pushDir = new Vector3(outDirXY.X, outDirXY.Y, 0f);
+                    }
+                    p = closest + pushDir * r;
+                }
+                else if (hasOut && Math.Abs(d.Z) < r * 1.35f)
+                {
+                    // Détection de traversée complète (jambe/pied passé devant la robe) :
+                    // Si le centre de la capsule est plus à l'extérieur que le sommet dans la direction outDirXY,
+                    // ramener immédiatement le sommet devant la jambe !
+                    float alongOut = (closest.X - p.X) * outDirXY.X + (closest.Y - p.Y) * outDirXY.Y;
+                    if (alongOut > 0f && alongOut < 0.45f)
+                    {
+                        float latDist = Math.Abs((p.X - closest.X) * perpXY.X + (p.Y - closest.Y) * perpXY.Y);
+                        if (latDist < r * 1.15f)
+                        {
+                            float pushR = Math.Max(r * 0.85f, (float)Math.Sqrt(Math.Max(0f, r * r - latDist * latDist)));
+                            float shift = alongOut + pushR;
+                            p.X += outDirXY.X * shift;
+                            p.Y += outDirXY.Y * shift;
+                        }
+                    }
+                }
+            }
+            // Collision avec le sol (grille Z = 0) : le bas d'une robe longue se plie/glisse sur le sol au lieu de le traverser
+            if (p.Z < 0.005f) p.Z = 0.005f;
+            return p;
+        }
+
+        // Déformation élastique de jupe / robe (sans gravité ni effondrement) :
+        // Garde 100% du volume sculpté T-pose autour du bassin, repousse les sommets hors des jambes/genoux/pieds
+        // avec protection anti-tunneling, puis diffuse doucement le déplacement sur les voisins (Laplacien) !
+        private void ApplyElasticSkirtPushOut(LoadedMesh lm)
+        {
+            if (lm == null || lm.DeformedCache == null || lm.Weld == null) return;
+            if (lm.SkirtRep == null || lm.SkirtParticleMask == null || lm.SkirtAdjOffsets == null || lm.SkirtAdjList == null)
+            {
+                BuildSkirtAdjacency(lm, null);
+                if (lm.SkirtRep == null) return;
+            }
+
+            var caps = BuildBodyCapsules(lm);
+            if (caps == null || caps.Count == 0) return;
+
+            Vector2 pelvisXY = GetPelvisCenterXY(lm);
+            int P = lm.SkirtRep.Length;
+            var basePos = new Vector3[P];
+            var outDirs = new Vector2[P];
+            var disp = new Vector3[P];
+            var dispNext = new Vector3[P];
+            var mask = lm.SkirtParticleMask;
+            float extraMargin = 0.018f; // +1.8 cm pour empêcher totalement les genoux/pieds de traverser
+
+            // 1. Positions de base + direction radiale extérieure + poussée initiale hors des capsules
+            Parallel.For(0, P, p =>
+            {
+                int vi = lm.SkirtRep[p];
+                Vector3 bp = (vi >= 0 && vi < lm.DeformedCache.Length) ? lm.DeformedCache[vi] : Vector3.Zero;
+                basePos[p] = bp;
+                Vector2 od = new Vector2(bp.X - pelvisXY.X, bp.Y - pelvisXY.Y);
+                if (od.LengthSquared > 1e-5f) od = od.Normalized();
+                outDirs[p] = od;
+                if (mask[p])
+                {
+                    Vector3 pushed = PushPointOutOfCapsules(bp, od, caps, extraMargin);
+                    disp[p] = pushed - bp;
+                }
+            });
+
+            // 2. Diffusion élastique (10 passes Laplacien) + maintien strict hors des capsules
+            var offsets = lm.SkirtAdjOffsets;
+            var adjList = lm.SkirtAdjList;
+            const int smoothPasses = 10;
+            for (int pass = 0; pass < smoothPasses; pass++)
+            {
+                Parallel.For(0, P, p =>
+                {
+                    if (!mask[p]) { dispNext[p] = Vector3.Zero; return; }
+                    int start = offsets[p];
+                    int end = offsets[p + 1];
+                    Vector3 dCur = disp[p];
+                    if (end > start)
+                    {
+                        Vector3 sum = Vector3.Zero;
+                        for (int k = start; k < end; k++) sum += disp[adjList[k]];
+                        Vector3 avg = sum / (end - start);
+                        dCur = Vector3.Lerp(dCur, avg, 0.62f);
+                    }
+                    Vector3 curPos = basePos[p] + dCur;
+                    Vector3 safePos = PushPointOutOfCapsules(curPos, outDirs[p], caps, extraMargin);
+                    dispNext[p] = safePos - basePos[p];
+                });
+
+                var tmp = disp;
+                disp = dispNext;
+                dispNext = tmp;
+            }
+
+            // 3. Appliquer le déplacement lissé à tous les sommets soudés (aucune déchirure de couture UV)
+            int vcount = lm.DeformedCache.Length;
+            Parallel.For(0, vcount, v =>
+            {
+                int p = v < lm.Weld.Length ? lm.Weld[v] : -1;
+                if (p >= 0 && p < P && mask[p])
+                {
+                    lm.DeformedCache[v] += disp[p];
+                }
+            });
+        }
+
+        private Vector3 ClothPelvisTarget(LoadedMesh lm, int p)
+        {
+            int v = (lm.ClothRep != null && p >= 0 && p < lm.ClothRep.Length) ? lm.ClothRep[p] : -1;
+            if (v < 0 || lm.BaseVertices == null || v >= lm.BaseVertices.Length) return Vector3.Zero;
+            Vector3 orig = lm.BaseVertices[v];
+
+            Matrix4[] mats = (lm.WrapSource != null && lm.WrapSource.SkinMatrices != null) ? lm.WrapSource.SkinMatrices : lm.SkinMatrices;
+            var bones = (lm.WrapSource != null && lm.WrapSource.Bones != null) ? lm.WrapSource.Bones : lm.Bones;
+            if (mats == null || bones == null || bones.Count == 0)
+            {
+                var host = _loadedMeshes.Find(m => !ReferenceEquals(m, lm) && m.SkinMatrices != null && m.Bones != null && m.Bones.Count >= 2);
+                if (host != null) { mats = host.SkinMatrices; bones = host.Bones; }
+            }
+
+            if (mats != null && bones != null)
+            {
+                int pelvisIdx = bones.FindIndex(b => b.Name.IndexOf("pelvis", StringComparison.OrdinalIgnoreCase) >= 0);
+                if (pelvisIdx < 0) pelvisIdx = bones.FindIndex(b => IsPelvisBone(b.Name));
+                if (pelvisIdx < 0) pelvisIdx = bones.FindIndex(b => IsTorsoBone(b.Name));
+                if (pelvisIdx >= 0 && pelvisIdx < mats.Length)
+                {
+                    Vector3 pos = Vector3.TransformPosition(orig, mats[pelvisIdx]);
+                    return ApplyMeshTweak(lm, pos, false, Vector3.Zero);
+                }
+            }
+            return ClothPinTarget(lm, p);
+        }
+
+        private void RestoreSkirtModeSelected()
+        {
+            var indices = GetSelectedMeshIndices();
+            if (indices.Count == 0) return;
+
+            foreach (int idx in indices)
+            {
+                var lm = _loadedMeshes[idx];
+                if (!lm.IsSkirtMode) continue;
+                if (lm.PreSkirtSkin != null) lm.Skin = CloneSkinArray(lm.PreSkirtSkin);
+                if (lm.PreSkirtWrapSkin != null) lm.WrapSkin = CloneSkinArray(lm.PreSkirtWrapSkin);
+                lm.IsSkirtMode = false;
+                if (lm.IsCloth)
+                {
+                    lm.ClothBake = null;
+                    lm.ClothBakeRaw = null;
+                    BuildClothFromMesh(lm);
+                }
+            }
+
+            LoadEquipControlsFromMesh();
+            RefreshVertexBuffers(true);
+            glControl?.Invalidate();
+            Log("Mode Jupe / Robe annulé (skinning d'origine restauré).");
+        }
+
+        private static VertexInfluence[][] CloneSkinArray(VertexInfluence[][] src)
+        {
+            if (src == null) return null;
+            var dst = new VertexInfluence[src.Length][];
+            for (int i = 0; i < src.Length; i++)
+                dst[i] = src[i] != null ? (VertexInfluence[])src[i].Clone() : null;
+            return dst;
         }
 
         private static bool IsPelvisBone(string s)
@@ -15973,45 +16658,35 @@ namespace UoFiddler.Plugin.Granny3D
         // Analytical tapered capsule collision: projects particle onto cylinder axis AB,
         // and pushes radially outward if distance is less than interpolated radius r(t).
         // Uses pure idempotent position projection on ClothPos without modifying ClothPrev inside the iteration loop.
-        private void PushOutOfCapsules(LoadedMesh lm, List<ClothCapsule> caps)
+        private void PushOutOfCapsules(LoadedMesh lm, List<ClothCapsule> caps, bool checkEdges = true)
         {
             if (lm == null || lm.ClothPos == null || caps == null || caps.Count == 0) return;
-            int count = lm.ClothPos.Length;
+            int totalPos = lm.ClothPos.Length;
+            var activeP = lm.ClothActiveParticles;
+            int count = activeP != null ? activeP.Length : totalPos;
+            if (count == 0) return;
 
-            // 1. Particle vs Capsule (Vertex collision: true radial outward projection)
-            Parallel.For(0, count, v =>
+            Vector2 pelvisXY = GetPelvisCenterXY(lm);
+
+            // 1. Particle vs Capsule (avec protection anti-tunneling radiale extérieure)
+            Parallel.For(0, count, idx =>
             {
+                int v = activeP != null ? activeP[idx] : idx;
+                if (v < 0 || v >= totalPos) return;
                 float pinW = lm.ClothPinWeight != null && v < lm.ClothPinWeight.Length ? lm.ClothPinWeight[v] : (lm.ClothPin != null && lm.ClothPin[v] ? 1f : 0f);
-                if (pinW >= 0.999f) return; // Only skip 100% rigid neck anchors
+                if (pinW >= 0.999f) return; // Only skip 100% rigid anchors
                 Vector3 p = lm.ClothPos[v];
                 if (float.IsNaN(p.X) || float.IsInfinity(p.X))
                 {
                     p = (lm.ClothPos0 != null && v < lm.ClothPos0.Length) ? lm.ClothPos0[v] : Vector3.Zero;
                 }
 
-                for (int c = 0; c < caps.Count; c++)
-                {
-                    Vector3 ab = caps[c].B - caps[c].A;
-                    float abLen2 = ab.LengthSquared;
-                    if (abLen2 < 1e-8f) continue;
-                    float t = Math.Clamp(Vector3.Dot(p - caps[c].A, ab) / abLen2, 0f, 1f);
-                    Vector3 closest = caps[c].A + ab * t;
-                    Vector3 d = p - closest;
-                    float r = caps[c].RA + (caps[c].RB - caps[c].RA) * t;
-
-                    float sx = caps[c].ScaleX > 0.1f ? caps[c].ScaleX : 1f;
-                    float sy = caps[c].ScaleY > 0.1f ? caps[c].ScaleY : 1f;
-
-                    float dxNorm = d.X / sx;
-                    float dyNorm = d.Y / sy;
-                    float distNorm = (float)Math.Sqrt(dxNorm * dxNorm + dyNorm * dyNorm + d.Z * d.Z);
-
-                    if (distNorm < r)
-                    {
-                        Vector3 pushDir = distNorm > 1e-4f ? new Vector3((dxNorm / distNorm) * sx, (dyNorm / distNorm) * sy, d.Z / distNorm) : new Vector3(0f, sy, 0f);
-                        p = closest + pushDir * r;
-                    }
-                }
+                // Direction extérieure de la robe depuis l'axe du bassin (en pose repos/Pelvis)
+                Vector3 refP = (lm.ClothIsSkirtParticle != null && v < lm.ClothIsSkirtParticle.Length && lm.ClothIsSkirtParticle[v])
+                    ? ClothPelvisTarget(lm, v)
+                    : p;
+                Vector2 outDir = new Vector2(refP.X - pelvisXY.X, refP.Y - pelvisXY.Y);
+                p = PushPointOutOfCapsules(p, outDir, caps, 0.015f);
 
                 if (float.IsNaN(p.X) || float.IsInfinity(p.X))
                 {
@@ -16021,14 +16696,16 @@ namespace UoFiddler.Plugin.Granny3D
                 lm.ClothPos[v] = p;
             });
 
-            // 2. Edge vs Capsule: Midpoint collision prevents knees/legs from passing between triangle vertices
-            if (lm.ClothEdgeA != null && lm.ClothEdgeB != null)
+            // 2. Edge vs Capsule: Midpoint collision ONLY on active edges and only when checkEdges == true
+            if (checkEdges && lm.ClothEdgeA != null && lm.ClothEdgeB != null)
             {
-                int edgeCount = lm.ClothEdgeA.Length;
-                for (int e = 0; e < edgeCount; e++)
+                var activeE = lm.ClothActiveEdges;
+                int edgeCount = activeE != null ? activeE.Length : lm.ClothEdgeA.Length;
+                for (int ei = 0; ei < edgeCount; ei++)
                 {
+                    int e = activeE != null ? activeE[ei] : ei;
                     int ia = lm.ClothEdgeA[e], ib = lm.ClothEdgeB[e];
-                    if (ia < 0 || ib < 0 || ia >= count || ib >= count) continue;
+                    if (ia < 0 || ib < 0 || ia >= totalPos || ib >= totalPos) continue;
                     Vector3 pa = lm.ClothPos[ia], pb = lm.ClothPos[ib];
                     Vector3 mid = (pa + pb) * 0.5f;
 
@@ -16258,90 +16935,94 @@ namespace UoFiddler.Plugin.Granny3D
             if (dt > 0.05f) dt = 0.05f; // Clamp to 50ms (avoids huge time jump on lag / timer hitch)
             int n = lm.ClothPos.Length;
 
-            for (int v = 0; v < n; v++)
+            // Mettre à jour une seule fois par frame tous les sommets rigides (zones hors tissu)
+            Parallel.For(0, n, v =>
             {
-                if (lm.ClothPin != null && v < lm.ClothPin.Length && lm.ClothPin[v])
+                bool isPinned = (lm.ClothPin != null && v < lm.ClothPin.Length && lm.ClothPin[v]) ||
+                                (lm.ClothPinWeight != null && v < lm.ClothPinWeight.Length && lm.ClothPinWeight[v] >= 0.999f);
+                if (isPinned)
                 {
                     Vector3 target = ClothPinTarget(lm, v);
                     lm.ClothPos[v] = target;
                     lm.ClothPrev[v] = target;
                 }
-            }
+            });
+
+            var activeP = lm.ClothActiveParticles;
+            var activeE = lm.ClothActiveEdges;
+            if (activeP != null && activeP.Length == 0) return; // Aucune zone tissu active : 0 calcul physique !
 
             var caps = BuildBodyCapsules(lm);
 
-            // Sub-stepping: 3 sub-steps per frame offers rock-solid XPBD stability and smoothness
-            const int subSteps = 3;
+            int pCount = activeP != null ? activeP.Length : n;
+            int eCount = activeE != null ? activeE.Length : lm.ClothEdgeA.Length;
+
+            // Sous-pas adaptatifs : garde l'animation 100% fluide même sur les robes haute définition
+            int subSteps = pCount > 6000 ? 1 : (pCount > 2000 ? 2 : 3);
+            int subIter = pCount > 6000 ? 2 : (pCount > 2000 ? 2 : Math.Max(2, lm.ClothSimIterations / subSteps));
+
             float subDt = dt / subSteps;
             float subDt2 = subDt * subDt;
-            float damp = 0.92f; // realistic fabric aerodynamic damping
-            Vector3 acc = new Vector3(0f, 0f, -lm.ClothGravity);
-            float maxStepDisp = 3.5f * subDt; // Velocity clamp: max 3.5 m/s
-
-            int subIter = Math.Max(2, lm.ClothSimIterations / subSteps);
+            float damp = 0.88f; // amortissement réaliste (évite les oscillations / plis nerveux)
+            // Gravité douce : donne du tombé naturel sans JAMAIS effondrer le volume de la robe vers le sol !
+            Vector3 acc = new Vector3(0f, 0f, -lm.ClothGravity * 0.04f);
+            float maxStepDisp = 2.5f * subDt;
 
             for (int step = 0; step < subSteps; step++)
             {
-                // 1. Verlet integrate with soft skin drive in parallel across all CPU cores
-                Parallel.For(0, n, v =>
+                // 1. Verlet integrate + mémoire de forme (volume T-pose préservé autour du Bassin !)
+                Parallel.For(0, pCount, idx =>
                 {
+                    int v = activeP != null ? activeP[idx] : idx;
                     float w = lm.ClothPinWeight != null && v < lm.ClothPinWeight.Length ? lm.ClothPinWeight[v] : (lm.ClothPin != null && lm.ClothPin[v] ? 1f : 0f);
-                    Vector3 target = ClothPinTarget(lm, v);
+                    if (w >= 0.999f) return;
 
-                    if (w >= 0.999f)
+                    bool isSkirt = lm.ClothIsSkirtParticle != null && v < lm.ClothIsSkirtParticle.Length && lm.ClothIsSkirtParticle[v];
+                    Vector3 restTarget = isSkirt ? ClothPelvisTarget(lm, v) : ClothPinTarget(lm, v);
+
+                    Vector3 p = lm.ClothPos[v];
+                    if (float.IsNaN(p.X) || float.IsInfinity(p.X))
                     {
-                        // 100% rigid neck anchor
-                        lm.ClothPos[v] = target;
-                        lm.ClothPrev[v] = target;
+                        p = (restTarget != Vector3.Zero) ? restTarget : ((lm.ClothPos0 != null && v < lm.ClothPos0.Length) ? lm.ClothPos0[v] : Vector3.Zero);
                     }
-                    else
+                    Vector3 pPrev = (lm.ClothPrev != null && v < lm.ClothPrev.Length) ? lm.ClothPrev[v] : p;
+                    if (float.IsNaN(pPrev.X) || float.IsInfinity(pPrev.X)) pPrev = p;
+
+                    Vector3 vel = (p - pPrev) * damp;
+                    if (vel.LengthSquared > maxStepDisp * maxStepDisp)
                     {
-                        Vector3 p = lm.ClothPos[v];
-                        if (float.IsNaN(p.X) || float.IsInfinity(p.X))
-                        {
-                            p = (target != Vector3.Zero) ? target : ((lm.ClothPos0 != null && v < lm.ClothPos0.Length) ? lm.ClothPos0[v] : Vector3.Zero);
-                        }
-                        Vector3 pPrev = (lm.ClothPrev != null && v < lm.ClothPrev.Length) ? lm.ClothPrev[v] : p;
-                        if (float.IsNaN(pPrev.X) || float.IsInfinity(pPrev.X)) pPrev = p;
-
-                        Vector3 vel = (p - pPrev) * damp;
-
-                        // Velocity clamp prevents explosive kicks
-                        if (vel.LengthSquared > maxStepDisp * maxStepDisp)
-                        {
-                            vel = Vector3.Normalize(vel) * maxStepDisp;
-                        }
-
-                        lm.ClothPrev[v] = p;
-
-                        // Gravity & inertia
-                        Vector3 nextP = p + vel + acc * subDt2;
-
-                        // Soft animation drive: keeps sleeves on arms, torso on chest, and skirt following stride
-                        if (w > 0.01f && target != Vector3.Zero)
-                        {
-                            float drive = w * 0.45f;
-                            nextP = Vector3.Lerp(nextP, target, drive);
-                        }
-
-                        if (float.IsNaN(nextP.X) || float.IsInfinity(nextP.X))
-                        {
-                            nextP = target != Vector3.Zero ? target : lm.ClothPos0[v];
-                        }
-
-                        lm.ClothPos[v] = nextP;
+                        vel = Vector3.Normalize(vel) * maxStepDisp;
                     }
+
+                    lm.ClothPrev[v] = p;
+                    Vector3 nextP = p + vel + acc * subDt2;
+
+                    // Mémoire de volume élastique : conserve la silhouette sculptée de la robe (crinoline / volume)
+                    // tout en laissant les jambes repousser le tissu librement et avec de l'inertie !
+                    if (restTarget != Vector3.Zero)
+                    {
+                        float shapeDrive = Math.Max(0.28f, w * 0.55f);
+                        nextP = Vector3.Lerp(nextP, restTarget, shapeDrive);
+                    }
+
+                    if (float.IsNaN(nextP.X) || float.IsInfinity(nextP.X))
+                    {
+                        nextP = restTarget != Vector3.Zero ? restTarget : ((lm.ClothPos0 != null && v < lm.ClothPos0.Length) ? lm.ClothPos0[v] : Vector3.Zero);
+                    }
+
+                    lm.ClothPos[v] = nextP;
                 });
 
-                // 2. Distance constraints + coupled capsule collision
+                // 2. Distance constraints (uniquement sur les arêtes actives) + coupled capsule collision
                 for (int it = 0; it < subIter; it++)
                 {
-                    for (int e = 0; e < lm.ClothEdgeA.Length; e++)
+                    for (int ei = 0; ei < eCount; ei++)
                     {
+                        int e = activeE != null ? activeE[ei] : ei;
                         int ia = lm.ClothEdgeA[e], ib = lm.ClothEdgeB[e];
                         float wa = lm.ClothPinWeight != null && ia < lm.ClothPinWeight.Length ? lm.ClothPinWeight[ia] : (lm.ClothPin != null && lm.ClothPin[ia] ? 1f : 0f);
                         float wb = lm.ClothPinWeight != null && ib < lm.ClothPinWeight.Length ? lm.ClothPinWeight[ib] : (lm.ClothPin != null && lm.ClothPin[ib] ? 1f : 0f);
-                        if (wa >= 0.999f && wb >= 0.999f) continue; // both rigid neck anchors
+                        if (wa >= 0.999f && wb >= 0.999f) continue;
 
                         Vector3 pa = lm.ClothPos[ia], pb = lm.ClothPos[ib];
                         if (float.IsNaN(pa.X) || float.IsNaN(pb.X)) continue;
@@ -16351,43 +17032,30 @@ namespace UoFiddler.Plugin.Granny3D
                         float rawDiff = (len - lm.ClothRest[e]) / len;
                         float diff = rawDiff > 0f ? (rawDiff * 0.50f) : (rawDiff * 0.18f);
 
-                        // Pinned or anchor vertices have infinite mass (invM = 0)
                         float invMa = (wa >= 0.999f) ? 0f : (1.0f - wa * 0.5f);
                         float invMb = (wb >= 0.999f) ? 0f : (1.0f - wb * 0.5f);
                         float invSum = invMa + invMb;
                         if (invSum > 1e-6f)
                         {
                             Vector3 corr = d * (diff / invSum);
-                            pa += corr * invMa;
-                            pb -= corr * invMb; // Pull pb towards pa!
-                            lm.ClothPos[ia] = pa;
-                            lm.ClothPos[ib] = pb;
+                            if (invMa > 0f) { pa += corr * invMa; lm.ClothPos[ia] = pa; }
+                            if (invMb > 0f) { pb -= corr * invMb; lm.ClothPos[ib] = pb; }
                         }
                     }
 
-                    // Coupled collision enforcement: immediately push vertices out so edges cannot drag them inside bones!
-                    if (caps.Count > 0) PushOutOfCapsules(lm, caps);
-                }
-
-                // Enforce rigid neck anchors
-                for (int v = 0; v < n; v++)
-                {
-                    float w = lm.ClothPinWeight != null && v < lm.ClothPinWeight.Length ? lm.ClothPinWeight[v] : (lm.ClothPin != null && lm.ClothPin[v] ? 1f : 0f);
-                    if (w >= 0.999f)
-                    {
-                        lm.ClothPos[v] = ClothPinTarget(lm, v);
-                    }
+                    if (caps.Count > 0) PushOutOfCapsules(lm, caps, checkEdges: false);
                 }
             }
 
             // Final safety pass at the end of the frame to guarantee 0 penetration
-            if (caps.Count > 0) PushOutOfCapsules(lm, caps);
+            if (caps.Count > 0) PushOutOfCapsules(lm, caps, checkEdges: true);
 
-            // Contact velocity damping: vertices against a capsule have inward velocity zeroed and friction applied cleanly once per frame
+            // Contact velocity damping ONLY on active cloth particles
             if (caps.Count > 0 && lm.ClothPrev != null)
             {
-                for (int v = 0; v < n; v++)
+                for (int idx = 0; idx < pCount; idx++)
                 {
+                    int v = activeP != null ? activeP[idx] : idx;
                     Vector3 p = lm.ClothPos[v];
                     Vector3 prev = lm.ClothPrev[v];
                     for (int c = 0; c < caps.Count; c++)
@@ -16554,14 +17222,21 @@ namespace UoFiddler.Plugin.Granny3D
                     ProjectRigidArmorOutOfCapsules(lm);
                 }
 
+                // Mode Jupe / Robe élastique : garde 100% du volume T-pose autour du bassin +
+                // repousse doucement le tissu hors des jambes/genoux/pieds avec diffusion Laplacienne lisse !
+                if (lm.IsSkirtMode && !cloth && !lm.ForceBaseDisplay)
+                {
+                    ApplyElasticSkirtPushOut(lm);
+                }
+
                 int cornerCount = lm.Indices.Length;
 
-                // Cloth smooth normals: accumulated across adjacent faces and welded particles
-                // to completely eliminate black facets / black seams on hoods, folds, and fabric!
-                if (cloth)
+                // Smooth normals: accumulated across adjacent faces and welded particles
+                // to completely eliminate black facets / black seams on cloth and elastic skirts!
+                if (cloth || (lm.IsSkirtMode && lm.Weld != null && lm.WeldCount > 0))
                 {
                     int cn = lm.CornerVertex.Length;
-                    int P = lm.ClothPos != null ? lm.ClothPos.Length : vcount;
+                    int P = (cloth && lm.ClothPos != null) ? lm.ClothPos.Length : Math.Max(1, lm.WeldCount);
                     var accumNorm = new Vector3[P];
 
                     // Pass 1: Accumulate area-weighted face normals onto coincident welded particles
