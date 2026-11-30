@@ -541,11 +541,13 @@ namespace UoFiddler.Plugin.Granny3D
                     string cleanMesh = !string.IsNullOrEmpty(mesh.Name) ? Granny3DControl.MakeSafeFilename(mesh.Name) : $"mesh_{m}";
 
                     // glTF/GLB : résolution directe matériau -> baseColorTexture -> image
+                    // IMPORTANT : résoudre par index (#MaterialIndex) EN PRIORITÉ, car des outils comme ComfyUI/Blender
+                    // peuvent nommer plusieurs matériaux distincts avec le même nom (ex: "PBR_Material" sur corps ET visage).
                     if (gltfBaseMap.Count > 0)
                     {
                         int imgIdx = -1;
-                        if (!string.IsNullOrEmpty(mat?.Name) && gltfBaseMap.TryGetValue(mat!.Name, out var byName)) imgIdx = byName;
-                        else if (gltfBaseMap.TryGetValue($"#{mesh.MaterialIndex}", out var byIdx)) imgIdx = byIdx;
+                        if (gltfBaseMap.TryGetValue($"#{mesh.MaterialIndex}", out var byIdx)) imgIdx = byIdx;
+                        else if (!string.IsNullOrEmpty(mat?.Name) && gltfBaseMap.TryGetValue(mat!.Name, out var byName)) imgIdx = byName;
                         if (imgIdx >= 0)
                         {
                             var hit = embedded.FirstOrDefault(e => e.Filename.StartsWith($"img{imgIdx}_", StringComparison.OrdinalIgnoreCase));
@@ -1021,10 +1023,15 @@ namespace UoFiddler.Plugin.Granny3D
 
                 using var doc = System.Text.Json.JsonDocument.Parse(json);
                 var root = doc.RootElement;
-                if (!root.TryGetProperty("meshes", out var meshes) || meshIndex >= meshes.GetArrayLength()) return null;
-                var mesh = meshes[meshIndex];
-                if (!mesh.TryGetProperty("primitives", out var prims) || prims.GetArrayLength() == 0) return null;
-                var prim = prims[0];
+                if (!root.TryGetProperty("meshes", out var meshes)) return null;
+                var flatPrims = new List<System.Text.Json.JsonElement>();
+                foreach (var glMesh in meshes.EnumerateArray())
+                {
+                    if (glMesh.TryGetProperty("primitives", out var pArr))
+                        foreach (var pEl in pArr.EnumerateArray()) flatPrims.Add(pEl);
+                }
+                if (meshIndex < 0 || meshIndex >= flatPrims.Count) return null;
+                var prim = flatPrims[meshIndex];
                 if (!prim.TryGetProperty("attributes", out var attrs)) return null;
                 if (!attrs.TryGetProperty("JOINTS_0", out var jEl) || !attrs.TryGetProperty("WEIGHTS_0", out var wEl)) return null;
 

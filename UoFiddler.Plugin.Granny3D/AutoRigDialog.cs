@@ -7250,10 +7250,7 @@ namespace UoFiddler.Plugin.Granny3D
                 var scene = ctx.ImportFile(filePath,
                     PostProcessSteps.Triangulate |
                     PostProcessSteps.JoinIdenticalVertices |
-                    PostProcessSteps.GenerateSmoothNormals |
-                    PostProcessSteps.OptimizeMeshes |
-                    PostProcessSteps.OptimizeGraph |
-                    PostProcessSteps.RemoveRedundantMaterials);
+                    PostProcessSteps.GenerateSmoothNormals);
                 if (scene == null)
                 {
                     MessageBox.Show("Impossible de charger le fichier 3D.", "Erreur 3D", MessageBoxButtons.OK, MessageBoxIcon.Warning);
