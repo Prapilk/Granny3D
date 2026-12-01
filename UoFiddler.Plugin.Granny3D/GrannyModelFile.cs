@@ -14,6 +14,7 @@ namespace UoFiddler.Plugin.Granny3D
         public string MaterialName { get; set; } = string.Empty;
         public Vector3 Color { get; set; } = new Vector3(0.72f, 0.66f, 0.55f);
         public string TextureName { get; set; } = string.Empty;
+        public string NormalMapName { get; set; } = string.Empty;
         public Vector3[] Vertices { get; set; } = Array.Empty<Vector3>();
         public Vector3[] Normals { get; set; } = Array.Empty<Vector3>();
         public Vector2[] UVs { get; set; } = Array.Empty<Vector2>();
@@ -30,7 +31,7 @@ namespace UoFiddler.Plugin.Granny3D
     {
         public const string Extension = ".char";
         static readonly byte[] Signature = Encoding.ASCII.GetBytes("UOCHAR\0"); // 7 bytes
-        const int Version = 2;
+        const int Version = 3;
 
         public string Name { get; set; } = string.Empty;
         public List<GrannyBone> Bones { get; set; } = new List<GrannyBone>();
@@ -140,6 +141,9 @@ namespace UoFiddler.Plugin.Granny3D
                     WriteString(bw, part.AttachBoneName ?? string.Empty);
                     bw.Write(part.AttachInBindSpace);
                     bw.Write((int)part.CutoutRole);
+
+                    // Normal map filename (v3)
+                    WriteString(bw, part.NormalMapName ?? string.Empty);
                 }
 
                 return true;
@@ -169,7 +173,7 @@ namespace UoFiddler.Plugin.Granny3D
                     if (sig[i] != Signature[i]) return null;
 
                 int ver = br.ReadInt32();
-                if (ver != 1 && ver != 2) return null;
+                if (ver != 1 && ver != 2 && ver != 3) return null;
 
                 var model = new GrannyModelFile();
                 model.Name = ReadString(br);
@@ -246,6 +250,10 @@ namespace UoFiddler.Plugin.Granny3D
                         part.AttachBoneName = ReadString(br);
                         part.AttachInBindSpace = br.ReadBoolean();
                         part.CutoutRole = (MeshCutoutRole)br.ReadInt32();
+                    }
+                    if (ver >= 3)
+                    {
+                        part.NormalMapName = ReadString(br);
                     }
 
                     model.Parts.Add(part);

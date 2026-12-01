@@ -118,6 +118,7 @@ namespace UoFiddler.Plugin.Granny3D
         private float[]? _animatedInterleaved;
         private GrannyModelFile? _previewModel;
         private string? _textureName;
+        private string? _normalMapName;
 
         // Transform parameters
         public enum RigTransformTarget
@@ -248,6 +249,7 @@ namespace UoFiddler.Plugin.Granny3D
             public string MaterialName { get; set; } = string.Empty;
             public Vector3 Color { get; set; } = new Vector3(0.72f, 0.66f, 0.55f);
             public string TextureName { get; set; } = string.Empty;
+            public string NormalMapName { get; set; } = string.Empty;
             public Vector3[] RawVertices { get; set; } = Array.Empty<Vector3>();
             public Vector3[] RawNormals { get; set; } = Array.Empty<Vector3>();
             public Vector2[] UVs { get; set; } = Array.Empty<Vector2>();
@@ -3200,6 +3202,7 @@ namespace UoFiddler.Plugin.Granny3D
                         MaterialName = raw.MaterialName,
                         Color = raw.Color,
                         TextureName = raw.TextureName,
+                        NormalMapName = raw.NormalMapName,
                         Vertices = bakedVerts,
                         Normals = bakedNorms,
                         UVs = raw.UVs,
@@ -4897,7 +4900,8 @@ namespace UoFiddler.Plugin.Granny3D
                     Indices = _indices,
                     Normals = _baseNormals,
                     UVs = _rawUVs,
-                    TextureName = _textureName ?? string.Empty
+                    TextureName = _textureName ?? string.Empty,
+                    NormalMapName = _normalMapName ?? string.Empty
                 };
 
                 if (_rawSkin != null && _rawSkin.Length == _baseVertices.Length && _rawSkin.Any(x => x != null && x.Length > 0))
@@ -6868,6 +6872,7 @@ namespace UoFiddler.Plugin.Granny3D
                         MaterialName = string.Empty,
                         Color = lm.MeshColor,
                         TextureName = !string.IsNullOrEmpty(lm.TextureName) ? lm.TextureName : (!string.IsNullOrEmpty(lm.TextureFilePath) ? Path.GetFileName(lm.TextureFilePath) : (_textureName ?? string.Empty)),
+                        NormalMapName = !string.IsNullOrEmpty(lm.NormalMapName) ? lm.NormalMapName : (!string.IsNullOrEmpty(lm.NormalMapFilePath) ? Path.GetFileName(lm.NormalMapFilePath) : (_normalMapName ?? string.Empty)),
                         RawVertices = vList.ToArray(),
                         RawNormals = nList.ToArray(),
                         UVs = uList.ToArray(),
@@ -7029,6 +7034,7 @@ namespace UoFiddler.Plugin.Granny3D
                                 MaterialName = part.MaterialName,
                                 Color = part.Color,
                                 TextureName = part.TextureName,
+                                NormalMapName = part.NormalMapName,
                                 RawVertices = (Vector3[])part.Vertices.Clone(),
                                 RawNormals = part.Normals != null ? (Vector3[])part.Normals.Clone() : Enumerable.Repeat(Vector3.UnitZ, part.Vertices.Length).ToArray(),
                                 UVs = part.UVs != null ? (Vector2[])part.UVs.Clone() : Enumerable.Repeat(Vector2.Zero, part.Vertices.Length).ToArray(),
@@ -7319,6 +7325,7 @@ namespace UoFiddler.Plugin.Granny3D
                                 MaterialName = part.MaterialName,
                                 Color = part.Color,
                                 TextureName = part.TextureName,
+                                NormalMapName = part.NormalMapName,
                                 RawVertices = (Vector3[])part.Vertices.Clone(),
                                 RawNormals = part.Normals != null ? (Vector3[])part.Normals.Clone() : Enumerable.Repeat(Vector3.UnitZ, part.Vertices.Length).ToArray(),
                                 UVs = part.UVs != null ? (Vector2[])part.UVs.Clone() : Enumerable.Repeat(Vector2.Zero, part.Vertices.Length).ToArray(),
@@ -7480,6 +7487,7 @@ namespace UoFiddler.Plugin.Granny3D
 
                     string mName = !string.IsNullOrEmpty(mesh.Name) ? mesh.Name : $"Mesh_{mi + 1}";
                     string texName = string.Empty;
+                    string normalName = string.Empty;
                     string matName = string.Empty;
                     Vector3 partCol = new Vector3(0.72f, 0.66f, 0.55f);
 
@@ -7505,6 +7513,72 @@ namespace UoFiddler.Plugin.Granny3D
                                 texName = embeddedTexMap.Values.First();
                             else
                                 texName = embeddedTexMap.Values.First();
+                        }
+
+                        // Normal Map (Assimp TextureNormal / embeddedTexMap / normal_2k.png dans le dossier du modèle)
+                        if (mat.HasTextureNormal && !string.IsNullOrEmpty(mat.TextureNormal.FilePath))
+                        {
+                            string nfp = mat.TextureNormal.FilePath;
+                            if (embeddedTexMap.TryGetValue(nfp, out var nMapped)) normalName = nMapped;
+                            else if (!nfp.StartsWith("*")) normalName = Path.GetFileName(nfp);
+                        }
+                    }
+
+                    if (string.IsNullOrEmpty(normalName))
+                    {
+                        foreach (var kv in embeddedTexMap)
+                        {
+                            string kl = kv.Key.ToLowerInvariant();
+                            string vl = kv.Value.ToLowerInvariant();
+                            if (kl.Contains("normal") || kl.Contains("_nrm") || vl.Contains("normal") || vl.Contains("_nrm"))
+                            {
+                                normalName = kv.Value;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (string.IsNullOrEmpty(normalName))
+                    {
+                        string srcDir = Path.GetDirectoryName(filePath) ?? string.Empty;
+                        if (!string.IsNullOrEmpty(srcDir) && Directory.Exists(srcDir))
+                        {
+                            string[] diskNormals = { "normal_2k.png", "normal_4k.png", "normal_1k.png", "normal.png", "normal_2k.jpg", "normal.jpg" };
+                            string? foundN = null;
+                            foreach (var cand in diskNormals)
+                            {
+                                string full = Path.Combine(srcDir, cand);
+                                if (File.Exists(full)) { foundN = full; break; }
+                            }
+                            if (foundN == null)
+                            {
+                                try
+                                {
+                                    foreach (var f in Directory.GetFiles(srcDir, "*.*"))
+                                    {
+                                        string fl = Path.GetFileName(f).ToLowerInvariant();
+                                        if ((fl.EndsWith(".png") || fl.EndsWith(".jpg") || fl.EndsWith(".jpeg") || fl.EndsWith(".tga")) &&
+                                            (fl.Contains("normal") || fl.Contains("_nrm")))
+                                        {
+                                            foundN = f;
+                                            break;
+                                        }
+                                    }
+                                }
+                                catch { }
+                            }
+                            if (foundN != null)
+                            {
+                                string destDir = !string.IsNullOrEmpty(_outFolder) ? _outFolder : srcDir;
+                                string destN = Path.GetFileNameWithoutExtension(filePath) + "_normal" + Path.GetExtension(foundN);
+                                try
+                                {
+                                    if (!Directory.Exists(destDir)) Directory.CreateDirectory(destDir);
+                                    File.Copy(foundN, Path.Combine(destDir, destN), true);
+                                    normalName = destN;
+                                }
+                                catch { }
+                            }
                         }
                     }
 
@@ -7580,6 +7654,7 @@ namespace UoFiddler.Plugin.Granny3D
                         MaterialName = matName,
                         Color = partCol,
                         TextureName = texName,
+                        NormalMapName = normalName,
                         RawVertices = pVerts,
                         RawNormals = pNorms,
                         UVs = pUVs,
@@ -8012,6 +8087,25 @@ namespace UoFiddler.Plugin.Granny3D
                             if (File.Exists(srcTga))
                             {
                                 try { File.Copy(srcTga, destTexPath, true); } catch { }
+                            }
+                        }
+                    }
+
+                    // Normal Map : s'assurer qu'elle est renseignée et copiée dans _outFolder
+                    if (string.IsNullOrEmpty(part.NormalMapName) && !string.IsNullOrEmpty(_normalMapName))
+                    {
+                        part.NormalMapName = _normalMapName;
+                    }
+                    if (!string.IsNullOrEmpty(part.NormalMapName))
+                    {
+                        string destNrmPath = Path.Combine(_outFolder, part.NormalMapName);
+                        if (!File.Exists(destNrmPath))
+                        {
+                            string srcDir = !string.IsNullOrEmpty(_currentModelPath) ? (Path.GetDirectoryName(_currentModelPath) ?? string.Empty) : string.Empty;
+                            string srcNrm = !string.IsNullOrEmpty(srcDir) ? Path.Combine(srcDir, part.NormalMapName) : string.Empty;
+                            if (!string.IsNullOrEmpty(srcNrm) && File.Exists(srcNrm))
+                            {
+                                try { File.Copy(srcNrm, destNrmPath, true); } catch { }
                             }
                         }
                     }

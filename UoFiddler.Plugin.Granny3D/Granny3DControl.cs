@@ -71,6 +71,10 @@ namespace UoFiddler.Plugin.Granny3D
         public int TextureId = -1;
         public string TextureName = string.Empty;
         public bool HasTexture = false;
+        public int NormalTextureId = -1;
+        public string NormalMapName = string.Empty;
+        public string NormalMapFilePath = string.Empty;
+        public bool HasNormalMap = false;
         public Vector3 MeshColor = new Vector3(0.72f, 0.66f, 0.55f);
 
         // Support de teinte (hues.mul)
@@ -869,6 +873,12 @@ namespace UoFiddler.Plugin.Granny3D
         private int _dbgFrame;
         private int _shaderProg;
         private int _uMvp, _uHasTex, _uColor, _uTex, _uLightDir, _uAlphaCut, _uUnlit, _uOpacity, _uBrightness;
+        private int _uNormalTex, _uHasNormalTex, _uNormalStrength, _uNormalInvertY;
+        private bool _useNormalMap = true;
+        private float _normalMapStrength = 1.0f;
+        private bool _normalMapInvertY = false;
+        private CheckBox chkNormalMap, chkNormalInvertY;
+        private NumericUpDown nudNormalStrength;
         private bool _initialLoadPending;
 
         // UO render view (right half of the viewport): orthographic 2:1 isometric,
@@ -3006,10 +3016,58 @@ namespace UoFiddler.Plugin.Granny3D
             };
             btnLoadCamera.Click += (s, e) => LoadCameraPresetDialog();
 
+            // Normal Map controls (PBR relief)
+            chkNormalMap = new CheckBox
+            {
+                Text = "Normal Map (relief)",
+                Location = new Point(8, 484),
+                Width = 148,
+                Height = 20,
+                Checked = true,
+                ForeColor = Color.LightSkyBlue,
+                Font = new Font("Segoe UI", 8.2f, FontStyle.Bold)
+            };
+            chkNormalMap.CheckedChanged += (s, e) => { _useNormalMap = chkNormalMap.Checked; if (glControl != null) glControl.Invalidate(); };
+
+            chkNormalInvertY = new CheckBox
+            {
+                Text = "Inv. Y",
+                Location = new Point(162, 484),
+                Width = 76,
+                Height = 20,
+                Checked = false,
+                ForeColor = Color.Gainsboro,
+                Font = new Font("Segoe UI", 8f)
+            };
+            chkNormalInvertY.CheckedChanged += (s, e) => { _normalMapInvertY = chkNormalInvertY.Checked; if (glControl != null) glControl.Invalidate(); };
+
+            var lblNormalStr = new Label
+            {
+                Text = "Force relief :",
+                Location = new Point(8, 510),
+                Width = 110,
+                Height = 18,
+                ForeColor = Color.Gray
+            };
+            nudNormalStrength = new NumericUpDown
+            {
+                Location = new Point(124, 508),
+                Width = 114,
+                Minimum = 0m,
+                Maximum = 2.5m,
+                Increment = 0.1m,
+                DecimalPlaces = 2,
+                Value = 1.00m,
+                BackColor = Color.FromArgb(30, 30, 30),
+                ForeColor = Color.Gainsboro,
+                BorderStyle = BorderStyle.FixedSingle
+            };
+            nudNormalStrength.ValueChanged += (s, e) => { _normalMapStrength = (float)nudNormalStrength.Value; if (glControl != null) glControl.Invalidate(); };
+
             var lblCamInfo = new Label
             {
                 Text = "Préréglages caméra & rendu UO",
-                Location = new Point(8, 482),
+                Location = new Point(8, 536),
                 Width = 230,
                 Height = 20,
                 ForeColor = Color.DarkGray,
@@ -3020,7 +3078,8 @@ namespace UoFiddler.Plugin.Granny3D
                 chkUoView, cmbUoMode, cmbUoDir, nudUoZoom, nudUoElev, nudUoVert, nudUoBright,
                 chkUoFeet, nudUoOffX, nudUoOffY, chkUoRef, nudUoRefAction, nudUoRefFrame,
                 nudUoRefScale, nudUoRefOpacity, nudUoYaw, nudUoGlobal,
-                btnPresetPerso, btnPresetMonstre, btnResetCamera, btnSaveCamera, btnLoadCamera, lblCamInfo
+                btnPresetPerso, btnPresetMonstre, btnResetCamera, btnSaveCamera, btnLoadCamera,
+                chkNormalMap, chkNormalInvertY, lblNormalStr, nudNormalStrength, lblCamInfo
             });
 
             var pnlPlayRow = new Panel { Dock = DockStyle.Top, Height = 540 };
@@ -4863,6 +4922,7 @@ namespace UoFiddler.Plugin.Granny3D
                     lm.HasTexture = lm.TextureId > 0;
                     lm.BaseTextureId = lm.TextureId;
                     lm.BaseMeshColor = lm.MeshColor;
+                    TryLoadNormalMapForMesh(lm, path, part.NormalMapName);
                     _loadedMeshes.Add(lm);
                     addedChar++;
                 }
@@ -7959,6 +8019,7 @@ namespace UoFiddler.Plugin.Granny3D
                 lm.HasTexture = lm.TextureId > 0;
                 lm.BaseTextureId = lm.TextureId;
                 lm.BaseMeshColor = lm.MeshColor;
+                TryLoadNormalMapForMesh(lm, path, part.NormalMapName);
                 _loadedMeshes.Add(lm);
                 Log($"  built custom mesh vbo={lm.Vbo} vao={lm.Vao} verts={lm.BaseVertices.Length} corners={lm.Indices.Length} color={lm.MeshColor}");
             }
@@ -8948,6 +9009,12 @@ namespace UoFiddler.Plugin.Granny3D
                 }
                 lm.TextureId = -1;
                 lm.BaseTextureId = -1;
+            }
+            if (lm.NormalTextureId > 0)
+            {
+                GL.DeleteTexture(lm.NormalTextureId);
+                lm.NormalTextureId = -1;
+                lm.HasNormalMap = false;
             }
             if (lm.BaseTextureBmp != null)
             {
@@ -12250,6 +12317,7 @@ namespace UoFiddler.Plugin.Granny3D
                             Name = lm.Name,
                             Color = lm.MeshColor,
                             TextureName = lm.TextureName ?? string.Empty,
+                            NormalMapName = lm.NormalMapName ?? string.Empty,
                             AttachBoneName = lm.AttachBoneName ?? string.Empty,
                             AttachInBindSpace = lm.AttachInBindSpace,
                             CutoutRole = lm.CutoutRole
@@ -12943,10 +13011,12 @@ namespace UoFiddler.Plugin.Granny3D
 
                 using (bmp)
                 {
+                    if (glControl != null && glControl.IsHandleCreated) glControl.MakeCurrent();
                     var bmpData = bmp.LockBits(
                         new Rectangle(0, 0, bmp.Width, bmp.Height),
                         ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
 
+                    GL.ActiveTexture(TextureUnit.Texture0);
                     int tex = GL.GenTexture();
                     GL.BindTexture(TextureTarget.Texture2D, tex);
                     GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba,
@@ -13224,6 +13294,19 @@ namespace UoFiddler.Plugin.Granny3D
                 });
             }
 
+            lstLoadedMenu.Items.Add("Assigner une Normal Map...", null, (s, a) =>
+            {
+                foreach (int i in idxs) AssignNormalMapToLoadedMesh(_loadedMeshes[i]);
+            });
+
+            if (lm.HasNormalMap && lm.NormalTextureId > 0)
+            {
+                lstLoadedMenu.Items.Add("Retirer la Normal Map", null, (s, a) =>
+                {
+                    foreach (int i in idxs) RemoveNormalMapFromLoadedMesh(_loadedMeshes[i]);
+                });
+            }
+
             if (!string.IsNullOrEmpty(lm.SourcePath) && lm.SourcePath.EndsWith(".char", StringComparison.OrdinalIgnoreCase))
             {
                 lstLoadedMenu.Items.Add(new ToolStripSeparator());
@@ -13372,6 +13455,164 @@ namespace UoFiddler.Plugin.Granny3D
 
             if (glControl != null && glControl.IsHandleCreated) glControl.Invalidate();
             Log($"Texture retirée de {lm.Name}");
+        }
+
+        private void TryLoadNormalMapForMesh(LoadedMesh lm, string modelPath, string normalMapName)
+        {
+            if (lm == null) return;
+            lm.NormalMapName = normalMapName ?? string.Empty;
+            int nTex = -1;
+            string foundPath = string.Empty;
+
+            if (!string.IsNullOrEmpty(normalMapName))
+            {
+                nTex = TryLoadTexture(modelPath, normalMapName, out foundPath);
+            }
+
+            // Auto-détection dans le dossier du modèle (ex: normal_2k.png ou <nom>_normal.png) pour les .char/.glb/.fbx
+            if (nTex <= 0 && !string.IsNullOrEmpty(modelPath))
+            {
+                string dir = Path.GetDirectoryName(modelPath) ?? string.Empty;
+                string baseName = Path.GetFileNameWithoutExtension(modelPath) ?? string.Empty;
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                {
+                    string[] candidates =
+                    {
+                        $"{baseName}_normal.png",
+                        $"{baseName}_normal.jpg",
+                        $"{baseName}_nrm.png",
+                        "normal_2k.png",
+                        "normal_4k.png",
+                        "normal_1k.png",
+                        "normal.png",
+                        "normal_2k.jpg",
+                        "normal.jpg"
+                    };
+                    foreach (var cand in candidates)
+                    {
+                        string full = Path.Combine(dir, cand);
+                        if (File.Exists(full))
+                        {
+                            nTex = LoadTexture(full);
+                            if (nTex > 0)
+                            {
+                                foundPath = full;
+                                lm.NormalMapName = cand;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (nTex > 0)
+            {
+                if (lm.NormalTextureId > 0 && lm.NormalTextureId != nTex) GL.DeleteTexture(lm.NormalTextureId);
+                lm.NormalTextureId = nTex;
+                lm.NormalMapFilePath = foundPath;
+                lm.HasNormalMap = true;
+                Log($"  normal map chargée : {Path.GetFileName(foundPath)}");
+            }
+        }
+
+        private void AssignNormalMapToLoadedMesh(LoadedMesh lm)
+        {
+            if (lm == null) return;
+            string initDir = !string.IsNullOrEmpty(lm.SourcePath) && Directory.Exists(Path.GetDirectoryName(lm.SourcePath))
+                ? Path.GetDirectoryName(lm.SourcePath)
+                : Path.Combine(BasePath, "Others");
+            using var ofd = new OpenFileDialog
+            {
+                Title = $"Choisir une Normal Map pour '{lm.Name}'",
+                Filter = "Textures (*.png;*.tga;*.jpg;*.jpeg;*.bmp)|*.png;*.tga;*.jpg;*.jpeg;*.bmp|Tous (*.*)|*.*",
+                InitialDirectory = initDir
+            };
+            if (ofd.ShowDialog() != DialogResult.OK || !File.Exists(ofd.FileName)) return;
+
+            string outFolder = !string.IsNullOrEmpty(lm.SourcePath) && Directory.Exists(Path.GetDirectoryName(lm.SourcePath))
+                ? Path.GetDirectoryName(lm.SourcePath)
+                : Path.Combine(BasePath, "Others");
+            string ext = Path.GetExtension(ofd.FileName);
+            string safeName = MakeSafeFilename(lm.Name, 35);
+            string rawCharName = !string.IsNullOrEmpty(lm.SourcePath) ? Path.GetFileNameWithoutExtension(lm.SourcePath) : "custom";
+            string charName = MakeSafeFilename(rawCharName, 30);
+            string destName = $"{charName}_{safeName}_normal{ext}";
+            string destPath = Path.Combine(outFolder, destName);
+            try
+            {
+                if (!string.Equals(ofd.FileName, destPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    File.Copy(ofd.FileName, destPath, true);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Erreur copie normal map : {ex.Message}");
+                return;
+            }
+
+            if (glControl != null && glControl.IsHandleCreated) glControl.MakeCurrent();
+            int newTex = LoadTexture(destPath);
+            if (newTex > 0)
+            {
+                if (lm.NormalTextureId > 0 && lm.NormalTextureId != newTex) GL.DeleteTexture(lm.NormalTextureId);
+                lm.NormalTextureId = newTex;
+                lm.NormalMapName = destName;
+                lm.NormalMapFilePath = destPath;
+                lm.HasNormalMap = true;
+            }
+
+            if (!string.IsNullOrEmpty(lm.SourcePath) && File.Exists(lm.SourcePath) && lm.SourcePath.EndsWith(".char", StringComparison.OrdinalIgnoreCase))
+            {
+                var model = GrannyModelFile.Load(lm.SourcePath);
+                if (model != null)
+                {
+                    GrannyModelPart part = (lm.PartIndex >= 0 && lm.PartIndex < model.Parts.Count)
+                        ? model.Parts[lm.PartIndex]
+                        : model.Parts.Find(p => string.Equals(p.Name, lm.Name, StringComparison.OrdinalIgnoreCase));
+                    if (part != null)
+                    {
+                        part.NormalMapName = destName;
+                        GrannyModelFile.Save(model, lm.SourcePath);
+                    }
+                }
+            }
+
+            if (glControl != null && glControl.IsHandleCreated) glControl.Invalidate();
+            Log($"Normal Map assignée à {lm.Name} : {destName}");
+        }
+
+        private void RemoveNormalMapFromLoadedMesh(LoadedMesh lm)
+        {
+            if (lm == null) return;
+            if (lm.NormalTextureId > 0)
+            {
+                if (glControl != null && glControl.IsHandleCreated) glControl.MakeCurrent();
+                GL.DeleteTexture(lm.NormalTextureId);
+                lm.NormalTextureId = -1;
+                lm.NormalMapName = string.Empty;
+                lm.NormalMapFilePath = string.Empty;
+                lm.HasNormalMap = false;
+            }
+
+            if (!string.IsNullOrEmpty(lm.SourcePath) && File.Exists(lm.SourcePath) && lm.SourcePath.EndsWith(".char", StringComparison.OrdinalIgnoreCase))
+            {
+                var model = GrannyModelFile.Load(lm.SourcePath);
+                if (model != null)
+                {
+                    GrannyModelPart part = (lm.PartIndex >= 0 && lm.PartIndex < model.Parts.Count)
+                        ? model.Parts[lm.PartIndex]
+                        : model.Parts.Find(p => string.Equals(p.Name, lm.Name, StringComparison.OrdinalIgnoreCase));
+                    if (part != null)
+                    {
+                        part.NormalMapName = string.Empty;
+                        GrannyModelFile.Save(model, lm.SourcePath);
+                    }
+                }
+            }
+
+            if (glControl != null && glControl.IsHandleCreated) glControl.Invalidate();
+            Log($"Normal Map retirée de {lm.Name}");
         }
 
         // Minimal TGA reader: 24/32-bit uncompressed (type 2) or RLE (type 10).
@@ -18352,6 +18593,7 @@ namespace UoFiddler.Plugin.Granny3D
             GL.UseProgram(_shaderProg);
             GL.UniformMatrix4(_uMvp, false, ref mvp);
             GL.Uniform1(_uHasTex, 0);
+            GL.Uniform1(_uHasNormalTex, 0);
             GL.Uniform1(_uUnlit, 1);
             GL.Uniform1(_uAlphaCut, 0f);
             GL.Uniform1(_uOpacity, color.W);
@@ -18688,6 +18930,7 @@ namespace UoFiddler.Plugin.Granny3D
             GL.UniformMatrix4(_uMvp, false, ref mvp);
             GL.Uniform1(_uTex, 0);
             GL.Uniform1(_uHasTex, 1);
+            GL.Uniform1(_uHasNormalTex, 0);
             GL.Uniform1(_uUnlit, 0);
             GL.Uniform3(_uLightDir, 0.35f, 0.35f, 0.9f);
             GL.Uniform1(_uAlphaCut, 0.2f);
@@ -19033,6 +19276,7 @@ namespace UoFiddler.Plugin.Granny3D
             GL.UniformMatrix4(_uMvp, false, ref mvp);
             GL.Uniform1(_uTex, 0);
             GL.Uniform1(_uHasTex, 1);
+            GL.Uniform1(_uHasNormalTex, 0);
             GL.Uniform1(_uAlphaCut, 0.01f);
             GL.Uniform1(_uUnlit, 1);
             GL.Uniform1(_uOpacity, _uoRefOpacity);
@@ -19068,11 +19312,13 @@ namespace UoFiddler.Plugin.Granny3D
             GL.UniformMatrix4(_uMvp, false, ref mvp);
             GL.Uniform3(_uLightDir, 0.5f, 0.5f, 1f);
             GL.Uniform1(_uTex, 0);
+            GL.Uniform1(_uNormalTex, 1);
+            GL.Uniform1(_uNormalStrength, _normalMapStrength);
+            GL.Uniform1(_uNormalInvertY, _normalMapInvertY ? 1 : 0);
             GL.Uniform1(_uAlphaCut, alphaCut);
             GL.Uniform1(_uUnlit, unlit ? 1 : 0);
             GL.Uniform1(_uOpacity, opacity);
             GL.Uniform1(_uBrightness, brightness);
-            GL.ActiveTexture(TextureUnit.Texture0);
 
             foreach (var lm in _loadedMeshes)
             {
@@ -19080,14 +19326,24 @@ namespace UoFiddler.Plugin.Granny3D
                 if (filter != null && !filter(lm)) continue;
 
                 bool tex = lm.HasTexture && lm.TextureId > 0;
+                GL.ActiveTexture(TextureUnit.Texture0);
                 GL.BindTexture(TextureTarget.Texture2D, tex ? lm.TextureId : 0);
                 GL.Uniform1(_uHasTex, tex ? 1 : 0);
+
+                bool hasNrm = _useNormalMap && lm.HasNormalMap && lm.NormalTextureId > 0 && _normalMapStrength > 0.001f;
+                GL.ActiveTexture(TextureUnit.Texture1);
+                GL.BindTexture(TextureTarget.Texture2D, hasNrm ? lm.NormalTextureId : 0);
+                GL.Uniform1(_uHasNormalTex, hasNrm ? 1 : 0);
+
                 GL.Uniform3(_uColor, lm.MeshColor.X, lm.MeshColor.Y, lm.MeshColor.Z);
 
                 GL.BindVertexArray(lm.Vao);
                 GL.DrawArrays(PrimitiveType.Triangles, 0, lm.Indices.Length);
             }
 
+            GL.ActiveTexture(TextureUnit.Texture1);
+            GL.BindTexture(TextureTarget.Texture2D, 0);
+            GL.ActiveTexture(TextureUnit.Texture0);
             GL.BindVertexArray(0);
             GL.UseProgram(0);
         }
@@ -20390,15 +20646,21 @@ layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNormal;
 layout(location=2) in vec2 aUV;
 uniform mat4 uMvp;
+out vec3 vWorldPos;
 out vec3 vNormal;
 out vec2 vUV;
-void main(){ vNormal = aNormal; vUV = aUV; gl_Position = uMvp * vec4(aPos, 1.0); }";
+void main(){ vWorldPos = aPos; vNormal = aNormal; vUV = aUV; gl_Position = uMvp * vec4(aPos, 1.0); }";
 
             const string fs = @"#version 330 core
+in vec3 vWorldPos;
 in vec3 vNormal;
 in vec2 vUV;
 uniform sampler2D uTex;
 uniform int uHasTex;
+uniform sampler2D uNormalTex;
+uniform int uHasNormalTex;
+uniform float uNormalStrength;
+uniform int uNormalInvertY;
 uniform vec3 uColor;
 uniform vec3 uLightDir;
 uniform float uAlphaCut;
@@ -20407,14 +20669,40 @@ uniform float uOpacity;
 uniform float uBrightness;
 out vec4 FragColor;
 void main(){
-    vec3 n = normalize(vNormal);
-    float d = max(dot(n, normalize(uLightDir)), 0.0);
+    vec3 geomN = normalize(vNormal);
+    vec3 n = geomN;
+    bool useNrm = (uHasNormalTex == 1 && uNormalStrength > 0.001);
+    if (useNrm) {
+        vec3 mapN = texture(uNormalTex, vUV).xyz * 2.0 - 1.0;
+        if (uNormalInvertY == 1) mapN.y = -mapN.y;
+        mapN.xy *= uNormalStrength;
+        vec3 dp1 = dFdx(vWorldPos);
+        vec3 dp2 = dFdy(vWorldPos);
+        vec2 duv1 = dFdx(vUV);
+        vec2 duv2 = dFdy(vUV);
+        vec3 dp2perp = cross(dp2, geomN);
+        vec3 dp1perp = cross(geomN, dp1);
+        vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+        vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+        float invmax = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-8);
+        mat3 TBN = mat3(T * invmax, B * invmax, geomN);
+        n = normalize(TBN * mapN);
+    }
+    vec3 lDir = normalize(uLightDir);
+    vec3 viewDir = normalize(vec3(0.0, -0.85, 0.52));
+    vec3 halfVec = normalize(lDir + viewDir);
+    float d = max(dot(n, lDir), 0.0);
+    float dGeom = max(dot(geomN, lDir), 0.0);
+    float spec = useNrm ? pow(max(dot(n, halfVec), 0.0), 22.0) * min(uNormalStrength, 1.5) : 0.0;
     vec4 tex = texture(uTex, vUV);
     float a = (uHasTex == 1) ? tex.a : 1.0;
     if (a < uAlphaCut) discard;
     vec3 base = (uHasTex == 1) ? tex.rgb : uColor;
-    float shade = (uUnlit == 1) ? 1.0 : (0.45 + 0.75 * d);
-    FragColor = vec4(clamp(base * shade * uBrightness, 0.0, 1.0), a * uOpacity);
+    float shade = (uUnlit == 1)
+        ? (useNrm ? clamp(1.0 + (d - dGeom) * 1.65, 0.42, 1.48) : 1.0)
+        : (useNrm ? (0.38 + 0.82 * d) : (0.45 + 0.75 * d));
+    vec3 lit = base * shade + vec3(spec * (uUnlit == 1 ? 0.18 : 0.24));
+    FragColor = vec4(clamp(lit * uBrightness, 0.0, 1.0), a * uOpacity);
 }";
 
             int v = GL.CreateShader(ShaderType.VertexShader);
@@ -20442,6 +20730,10 @@ void main(){
             _uHasTex = GL.GetUniformLocation(_shaderProg, "uHasTex");
             _uColor = GL.GetUniformLocation(_shaderProg, "uColor");
             _uTex = GL.GetUniformLocation(_shaderProg, "uTex");
+            _uNormalTex = GL.GetUniformLocation(_shaderProg, "uNormalTex");
+            _uHasNormalTex = GL.GetUniformLocation(_shaderProg, "uHasNormalTex");
+            _uNormalStrength = GL.GetUniformLocation(_shaderProg, "uNormalStrength");
+            _uNormalInvertY = GL.GetUniformLocation(_shaderProg, "uNormalInvertY");
             _uLightDir = GL.GetUniformLocation(_shaderProg, "uLightDir");
             _uAlphaCut = GL.GetUniformLocation(_shaderProg, "uAlphaCut");
             _uUnlit = GL.GetUniformLocation(_shaderProg, "uUnlit");

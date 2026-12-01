@@ -29,6 +29,7 @@ namespace UoFiddler.Plugin.Granny3D
 
         // Stocke les chemins en attente de validation : index part -> chemin de fichier choisi (ou "" pour suppression, null si inchangé)
         private readonly Dictionary<int, string?> _pendingTexturePaths = new();
+        private readonly Dictionary<int, string?> _pendingNormalPaths = new();
 
         public ModelTexturesDialog(
             string charPath,
@@ -57,8 +58,8 @@ namespace UoFiddler.Plugin.Granny3D
         {
             string charName = Path.GetFileNameWithoutExtension(_charPath);
             Text = Localization.TrFmt("tex_dlg_title_fmt", "Textures du Character : {0}", charName);
-            Size = new Size(880, 520);
-            MinimumSize = new Size(720, 400);
+            Size = new Size(1080, 540);
+            MinimumSize = new Size(900, 420);
             StartPosition = FormStartPosition.CenterParent;
             BackColor = Color.FromArgb(30, 30, 30);
             ForeColor = Color.Gainsboro;
@@ -200,11 +201,39 @@ namespace UoFiddler.Plugin.Granny3D
                 HeaderText = "",
                 Text = Localization.Tr("tex_col_clear", "Retirer"),
                 UseColumnTextForButtonValue = true,
-                Width = 70,
+                Width = 62,
                 FlatStyle = FlatStyle.Flat
             };
 
-            _dgv.Columns.AddRange(colMesh, colMat, colTex, colBrowse, colClear);
+            var colNormal = new DataGridViewTextBoxColumn
+            {
+                Name = "colNormal",
+                HeaderText = "Normal Map",
+                Width = 150,
+                ReadOnly = true
+            };
+
+            var colBrowseNormal = new DataGridViewButtonColumn
+            {
+                Name = "colBrowseNormal",
+                HeaderText = "",
+                Text = "Normal...",
+                UseColumnTextForButtonValue = true,
+                Width = 76,
+                FlatStyle = FlatStyle.Flat
+            };
+
+            var colClearNormal = new DataGridViewButtonColumn
+            {
+                Name = "colClearNormal",
+                HeaderText = "",
+                Text = "✕",
+                UseColumnTextForButtonValue = true,
+                Width = 30,
+                FlatStyle = FlatStyle.Flat
+            };
+
+            _dgv.Columns.AddRange(colMesh, colMat, colTex, colBrowse, colClear, colNormal, colBrowseNormal, colClearNormal);
 
             _dgv.CellContentClick += Dgv_CellContentClick;
             _dgv.SelectionChanged += Dgv_SelectionChanged;
@@ -335,10 +364,14 @@ namespace UoFiddler.Plugin.Granny3D
             {
                 var part = _model.Parts[i];
                 string texDisplay = !string.IsNullOrEmpty(part.TextureName) ? part.TextureName : "(Aucune texture)";
+                string nrmDisplay = !string.IsNullOrEmpty(part.NormalMapName) ? part.NormalMapName : "(Aucune)";
                 int rowIndex = _dgv.Rows.Add(
                     string.IsNullOrEmpty(part.Name) ? $"Mesh_{i + 1}" : part.Name,
                     string.IsNullOrEmpty(part.MaterialName) ? "-" : part.MaterialName,
-                    texDisplay);
+                    texDisplay,
+                    null,
+                    null,
+                    nrmDisplay);
                 _dgv.Rows[rowIndex].Tag = i;
             }
 
@@ -362,6 +395,51 @@ namespace UoFiddler.Plugin.Granny3D
             {
                 ClearTextureForPart(e.RowIndex, partIdx);
             }
+            else if (e.ColumnIndex == _dgv.Columns["colBrowseNormal"].Index)
+            {
+                BrowseNormalForPart(e.RowIndex, partIdx);
+            }
+            else if (e.ColumnIndex == _dgv.Columns["colClearNormal"].Index)
+            {
+                ClearNormalForPart(e.RowIndex, partIdx);
+            }
+            else if (e.ColumnIndex == _dgv.Columns["colNormal"].Index)
+            {
+                string? nPath = null;
+                if (_pendingNormalPaths.TryGetValue(partIdx, out var pendN)) nPath = pendN;
+                else if (!string.IsNullOrEmpty(_model.Parts[partIdx].NormalMapName))
+                    nPath = Path.Combine(_othersFolder, _model.Parts[partIdx].NormalMapName);
+                UpdatePreviewForPath(nPath);
+            }
+            else if (e.ColumnIndex == _dgv.Columns["colTex"].Index)
+            {
+                UpdatePreview(partIdx);
+            }
+        }
+
+        private void BrowseNormalForPart(int rowIndex, int partIdx)
+        {
+            var part = _model.Parts[partIdx];
+            string initDir = (!string.IsNullOrEmpty(_initialFbxDir) && Directory.Exists(_initialFbxDir)) ? _initialFbxDir : _othersFolder;
+            using var ofd = new OpenFileDialog
+            {
+                Title = $"Choisir une Normal Map pour '{part.Name}'",
+                Filter = "Images (*.png;*.jpg;*.jpeg;*.tga;*.bmp)|*.png;*.jpg;*.jpeg;*.tga;*.bmp|Tous les fichiers (*.*)|*.*",
+                InitialDirectory = initDir
+            };
+            if (ofd.ShowDialog(this) != DialogResult.OK || !File.Exists(ofd.FileName)) return;
+
+            _pendingNormalPaths[partIdx] = ofd.FileName;
+            _dgv.Rows[rowIndex].Cells["colNormal"].Value = Path.GetFileName(ofd.FileName) + " (En attente)";
+            _dgv.Rows[rowIndex].DefaultCellStyle.ForeColor = Color.LightSkyBlue;
+            UpdatePreviewForPath(ofd.FileName);
+        }
+
+        private void ClearNormalForPart(int rowIndex, int partIdx)
+        {
+            _pendingNormalPaths[partIdx] = string.Empty;
+            _dgv.Rows[rowIndex].Cells["colNormal"].Value = "(Aucune - En attente)";
+            _dgv.Rows[rowIndex].DefaultCellStyle.ForeColor = Color.LightCoral;
         }
 
         private void BrowseTextureForPart(int rowIndex, int partIdx)
@@ -726,6 +804,37 @@ namespace UoFiddler.Plugin.Granny3D
                     }
                 }
 
+                foreach (var kvp in _pendingNormalPaths)
+                {
+                    int partIdx = kvp.Key;
+                    string? chosenPath = kvp.Value;
+                    if (partIdx < 0 || partIdx >= _model.Parts.Count) continue;
+                    var part = _model.Parts[partIdx];
+
+                    if (string.IsNullOrEmpty(chosenPath))
+                    {
+                        if (!string.IsNullOrEmpty(part.NormalMapName))
+                        {
+                            part.NormalMapName = string.Empty;
+                            modified = true;
+                        }
+                    }
+                    else if (File.Exists(chosenPath))
+                    {
+                        string ext = Path.GetExtension(chosenPath);
+                        string cleanMesh = Granny3DControl.MakeSafeFilename(part.Name, 35);
+                        string safeCharName = Granny3DControl.MakeSafeFilename(charName, 30);
+                        string destName = $"{safeCharName}_{cleanMesh}_normal{ext}";
+                        string destPath = Path.Combine(_othersFolder, destName);
+                        if (!string.Equals(chosenPath, destPath, StringComparison.OrdinalIgnoreCase))
+                        {
+                            File.Copy(chosenPath, destPath, true);
+                        }
+                        part.NormalMapName = destName;
+                        modified = true;
+                    }
+                }
+
                 if (modified)
                 {
                     // Réenregistre le fichier .char
@@ -777,6 +886,28 @@ namespace UoFiddler.Plugin.Granny3D
                                         if (lm.BaseTextureBmp != null) { lm.BaseTextureBmp.Dispose(); lm.BaseTextureBmp = null; }
                                         lm.HueId = 0;
                                         lm.HasTexture = false;
+                                    }
+
+                                    // Mettre à jour la Normal Map live
+                                    if (!string.IsNullOrEmpty(part.NormalMapName))
+                                    {
+                                        int newNrm = _tryLoadTextureFunc(_charPath, part.NormalMapName);
+                                        if (newNrm > 0)
+                                        {
+                                            if (lm.NormalTextureId > 0 && lm.NormalTextureId != newNrm) GL.DeleteTexture(lm.NormalTextureId);
+                                            lm.NormalTextureId = newNrm;
+                                            lm.NormalMapName = part.NormalMapName;
+                                            lm.NormalMapFilePath = Path.Combine(_othersFolder, part.NormalMapName);
+                                            lm.HasNormalMap = true;
+                                        }
+                                    }
+                                    else if (_pendingNormalPaths.Count > 0)
+                                    {
+                                        if (lm.NormalTextureId > 0) GL.DeleteTexture(lm.NormalTextureId);
+                                        lm.NormalTextureId = -1;
+                                        lm.NormalMapName = string.Empty;
+                                        lm.NormalMapFilePath = string.Empty;
+                                        lm.HasNormalMap = false;
                                     }
                                 }
                             }

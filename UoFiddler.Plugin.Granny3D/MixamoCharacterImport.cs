@@ -135,8 +135,13 @@ namespace UoFiddler.Plugin.Granny3D
 
             // 2) Index all scene nodes to allow hierarchy traversal
             var gltfBaseMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var gltfNormalMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             string srcExt = Path.GetExtension(fbxPath).ToLowerInvariant();
-            if (srcExt == ".glb" || srcExt == ".gltf") gltfBaseMap = GetGltfBaseColorImages(fbxPath);
+            if (srcExt == ".glb" || srcExt == ".gltf")
+            {
+                gltfBaseMap = GetGltfBaseColorImages(fbxPath);
+                gltfNormalMap = GetGltfNormalImages(fbxPath);
+            }
             var nodes = new List<Node>();
             var nodeParent = new List<int>();
             void Collect(Node n, int par)
@@ -662,6 +667,107 @@ namespace UoFiddler.Plugin.Granny3D
                     }
 
                     part.TextureName = texName ?? string.Empty;
+
+                    // Résolution de la Normal Map (glTF normalTexture -> Assimp TextureNormal -> disque normal_2k.png / *_normal.*)
+                    string? normalTexName = null;
+                    if (gltfNormalMap.Count > 0)
+                    {
+                        int nImgIdx = -1;
+                        if (gltfNormalMap.TryGetValue($"#{mesh.MaterialIndex}", out var nByIdx)) nImgIdx = nByIdx;
+                        else if (!string.IsNullOrEmpty(mat?.Name) && gltfNormalMap.TryGetValue(mat!.Name, out var nByName)) nImgIdx = nByName;
+                        if (nImgIdx >= 0)
+                        {
+                            var nHit = embedded.FirstOrDefault(e => e.Filename.StartsWith($"img{nImgIdx}_", StringComparison.OrdinalIgnoreCase));
+                            if (nHit.Filename != null && extractedMap.TryGetValue(nHit.Filename, out var gnName)) normalTexName = gnName;
+                        }
+                    }
+
+                    if (string.IsNullOrEmpty(normalTexName) && mat != null && mat.HasTextureNormal && !string.IsNullOrEmpty(mat.TextureNormal.FilePath))
+                    {
+                        string nfp = mat.TextureNormal.FilePath;
+                        string nfn = Path.GetFileName(nfp);
+                        if (extractedMap.TryGetValue(nfp, out string exN)) normalTexName = exN;
+                        else if (extractedMap.TryGetValue(nfn, out exN)) normalTexName = exN;
+                        else
+                        {
+                            string fbxDir = Path.GetDirectoryName(fbxPath) ?? string.Empty;
+                            string? nCand = null;
+                            if (File.Exists(Path.Combine(fbxDir, nfn))) nCand = Path.Combine(fbxDir, nfn);
+                            else if (File.Exists(Path.Combine(fbxDir, nfp))) nCand = Path.Combine(fbxDir, nfp);
+                            if (nCand != null)
+                            {
+                                string ext = Path.GetExtension(nCand);
+                                normalTexName = $"{name}_{cleanMesh}_normal{ext}";
+                                if (!string.IsNullOrEmpty(outFolder))
+                                {
+                                    if (!Directory.Exists(outFolder)) Directory.CreateDirectory(outFolder);
+                                    File.Copy(nCand, Path.Combine(outFolder, normalTexName), true);
+                                }
+                            }
+                        }
+                    }
+
+                    if (string.IsNullOrEmpty(normalTexName))
+                    {
+                        string fbxDir = Path.GetDirectoryName(fbxPath) ?? string.Empty;
+                        if (!string.IsNullOrEmpty(fbxDir) && Directory.Exists(fbxDir))
+                        {
+                            string[] diskNormals =
+                            {
+                                "normal_2k.png", "normal_4k.png", "normal_1k.png", "normal.png",
+                                "normal_2k.jpg", "normal.jpg", $"{cleanMesh}_normal.png", $"{name}_normal.png"
+                            };
+                            string? foundDiskN = null;
+                            foreach (var cand in diskNormals)
+                            {
+                                string full = Path.Combine(fbxDir, cand);
+                                if (File.Exists(full)) { foundDiskN = full; break; }
+                            }
+                            if (foundDiskN == null)
+                            {
+                                try
+                                {
+                                    foreach (var f in Directory.GetFiles(fbxDir, "*.*"))
+                                    {
+                                        string fl = Path.GetFileName(f).ToLowerInvariant();
+                                        if ((fl.EndsWith(".png") || fl.EndsWith(".jpg") || fl.EndsWith(".jpeg") || fl.EndsWith(".tga")) &&
+                                            (fl.Contains("normal") || fl.Contains("_nrm")))
+                                        {
+                                            foundDiskN = f;
+                                            break;
+                                        }
+                                    }
+                                }
+                                catch { }
+                            }
+                            if (foundDiskN != null)
+                            {
+                                string ext = Path.GetExtension(foundDiskN);
+                                normalTexName = $"{name}_{cleanMesh}_normal{ext}";
+                                if (!string.IsNullOrEmpty(outFolder))
+                                {
+                                    if (!Directory.Exists(outFolder)) Directory.CreateDirectory(outFolder);
+                                    File.Copy(foundDiskN, Path.Combine(outFolder, normalTexName), true);
+                                }
+                            }
+                        }
+                    }
+
+                    if (string.IsNullOrEmpty(normalTexName))
+                    {
+                        foreach (var kvp in extractedMap)
+                        {
+                            if (kvp.Key.StartsWith("*")) continue;
+                            string kl = kvp.Key.ToLowerInvariant();
+                            if (kl.Contains("normal") || kl.Contains("_nrm"))
+                            {
+                                normalTexName = kvp.Value;
+                                break;
+                            }
+                        }
+                    }
+
+                    part.NormalMapName = normalTexName ?? string.Empty;
                 }
 
                 // Find node containing this mesh to get its world transform
@@ -1601,6 +1707,69 @@ namespace UoFiddler.Plugin.Granny3D
                              ext.TryGetProperty("KHR_materials_pbrSpecularGlossiness", out var sg) &&
                              sg.TryGetProperty("diffuseTexture", out var dt) && dt.TryGetProperty("index", out var di))
                         texIndex = di.GetInt32();
+
+                    if (texIndex >= 0 && texIndex < texs.GetArrayLength())
+                    {
+                        var tex = texs[texIndex];
+                        int src = -1;
+                        if (tex.TryGetProperty("source", out var sEl)) src = sEl.GetInt32();
+                        else if (tex.TryGetProperty("extensions", out var te))
+                        {
+                            foreach (var p in te.EnumerateObject())
+                                if (p.Value.ValueKind == System.Text.Json.JsonValueKind.Object && p.Value.TryGetProperty("source", out var s2)) { src = s2.GetInt32(); break; }
+                        }
+                        if (src >= 0)
+                        {
+                            map[$"#{mi}"] = src;
+                            if (mat.TryGetProperty("name", out var nEl) && !string.IsNullOrEmpty(nEl.GetString()) && !map.ContainsKey(nEl.GetString()!))
+                                map[nEl.GetString()!] = src;
+                        }
+                    }
+                    mi++;
+                }
+            }
+            catch { }
+            return map;
+        }
+
+        /// <summary>
+        /// Lit le JSON d'un .glb/.gltf et retourne, par nom de matériau (et "#index"), l'index de l'image NormalMap.
+        /// </summary>
+        private static Dictionary<string, int> GetGltfNormalImages(string path)
+        {
+            var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                byte[] file = File.ReadAllBytes(path);
+                string json;
+                if (file.Length > 20 && file[0] == 0x67 && file[1] == 0x6C && file[2] == 0x54 && file[3] == 0x46)
+                {
+                    int off = 12;
+                    string? j = null;
+                    while (off + 8 <= file.Length)
+                    {
+                        int len = BitConverter.ToInt32(file, off);
+                        uint type = BitConverter.ToUInt32(file, off + 4);
+                        off += 8;
+                        if (len < 0 || off + len > file.Length) break;
+                        if (type == 0x4E4F534A) { j = System.Text.Encoding.UTF8.GetString(file, off, len); break; }
+                        off += len;
+                    }
+                    if (j == null) return map;
+                    json = j;
+                }
+                else json = System.Text.Encoding.UTF8.GetString(file);
+
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                if (!root.TryGetProperty("materials", out var mats) || !root.TryGetProperty("textures", out var texs)) return map;
+
+                int mi = 0;
+                foreach (var mat in mats.EnumerateArray())
+                {
+                    int texIndex = -1;
+                    if (mat.TryGetProperty("normalTexture", out var nt) && nt.TryGetProperty("index", out var ni))
+                        texIndex = ni.GetInt32();
 
                     if (texIndex >= 0 && texIndex < texs.GetArrayLength())
                     {
