@@ -2743,6 +2743,15 @@ namespace UoFiddler.Plugin.Granny3D
             }
             catch { }
             for (int i = 0; i < list.Count; i++) list[i].Id = i;
+            if (list.Count >= 10)
+            {
+                var bw = GlbExporter.ComputeBindWorldMatrices(list);
+                float spread = GlbExporter.ComputeMaleWideLegSpreadRadians(list, bw);
+                if (spread > 1e-4f)
+                {
+                    GlbExporter.ApplyMaleWideLegSpreadToBones(list, spread, out _);
+                }
+            }
             return list;
         }
 

@@ -272,6 +272,7 @@ namespace UoFiddler.Plugin.Granny3D
                     return false;
                 }
 
+                ApplyMaleWideLegTPoseToGlbData(data);
                 return ExportGlb(data, outGlbPath, out error);
             }
             catch (Exception ex)
@@ -452,6 +453,7 @@ namespace UoFiddler.Plugin.Granny3D
                     return false;
                 }
 
+                ApplyMaleWideLegTPoseToGlbData(data);
                 return ExportGlb(data, outGlbPath, out error);
             }
             catch (Exception ex)
@@ -1087,7 +1089,7 @@ namespace UoFiddler.Plugin.Granny3D
             return false;
         }
 
-        private static Matrix4[] ComputeBindWorldMatrices(List<GrannyBone> bones)
+        public static Matrix4[] ComputeBindWorldMatrices(List<GrannyBone> bones)
         {
             int n = bones.Count;
             var loc = new Matrix4[n];
@@ -1114,6 +1116,174 @@ namespace UoFiddler.Plugin.Granny3D
             }
             foreach (int r in roots) Recurse(r, Matrix4.Identity);
             return w;
+        }
+
+        /// <summary>
+        /// Détecte si un squelette humanoïde a les jambes resserrées vers l'intérieur en T-pose
+        /// (ex: H_Male_Lod2.grn avec pieds à ±5.1 cm pour cuisses à ±8.6 cm) et retourne l'angle (radians)
+        /// pour obtenir l'écartement naturel de E_Male_Leather01_Pants_V2 (pieds à ±11.0 cm).
+        /// Retourne 0 si les jambes sont déjà droites/écartées (H_Female, Leather01_Pants, Mixamo, etc.).
+        /// </summary>
+        public static float ComputeMaleWideLegSpreadRadians(List<GrannyBone> bones, Matrix4[] bindWorld)
+        {
+            if (bones == null || bindWorld == null || bones.Count != bindWorld.Length || bones.Count < 10) return 0f;
+            int lThigh = -1, rThigh = -1, lFoot = -1, rFoot = -1;
+            for (int i = 0; i < bones.Count; i++)
+            {
+                string n = bones[i].Name;
+                if (string.IsNullOrEmpty(n)) continue;
+                if (n.Equals("Bip01 L Thigh", StringComparison.OrdinalIgnoreCase)) lThigh = i;
+                else if (n.Equals("Bip01 R Thigh", StringComparison.OrdinalIgnoreCase)) rThigh = i;
+                else if (n.Equals("Bip01 L Foot", StringComparison.OrdinalIgnoreCase)) lFoot = i;
+                else if (n.Equals("Bip01 R Foot", StringComparison.OrdinalIgnoreCase)) rFoot = i;
+            }
+            if (lThigh < 0 || rThigh < 0 || lFoot < 0 || rFoot < 0) return 0f;
+
+            Vector3 lt = bindWorld[lThigh].Row3.Xyz;
+            Vector3 lf = bindWorld[lFoot].Row3.Xyz;
+            Vector3 rt = bindWorld[rThigh].Row3.Xyz;
+            Vector3 rf = bindWorld[rFoot].Row3.Xyz;
+
+            // Uniquement si les pieds rentrent vers l'intérieur par rapport aux cuisses (H_Male_Lod2)
+            if (lt.X > 0.05f && lf.X < lt.X - 0.015f && rt.X < -0.05f && rf.X > rt.X + 0.015f)
+            {
+                const float targetFootX = 0.110f; // écartement exact de E_Male_Leather01_Pants_V2_LOD2.grn
+                float legLen = Math.Max(0.30f, lt.Z - lf.Z);
+                float deltaX = targetFootX - lf.X;
+                if (deltaX > 0.005f)
+                {
+                    return (float)Math.Asin(Math.Clamp(deltaX / legLen, 0f, 0.25f));
+                }
+            }
+            return 0f;
+        }
+
+        /// <summary>
+        /// Applique l'écartement T-pose jambes droites (style E_Male_Leather01_Pants_V2) sur les os
+        /// Bip01 L Thigh / Bip01 R Thigh d'une hiérarchie en place (modifie LocalRotation & InverseBindMatrix).
+        /// </summary>
+        public static bool ApplyMaleWideLegSpreadToBones(List<GrannyBone> bones, float spreadRad, out Matrix4[]? skinDelta)
+        {
+            skinDelta = null;
+            if (bones == null || bones.Count == 0 || spreadRad <= 1e-4f) return false;
+
+            var oldWorld = ComputeBindWorldMatrices(bones);
+            int lThigh = -1, rThigh = -1;
+            for (int i = 0; i < bones.Count; i++)
+            {
+                if (bones[i].Name.Equals("Bip01 L Thigh", StringComparison.OrdinalIgnoreCase)) lThigh = i;
+                else if (bones[i].Name.Equals("Bip01 R Thigh", StringComparison.OrdinalIgnoreCase)) rThigh = i;
+            }
+            if (lThigh < 0 && rThigh < 0) return false;
+
+            // Vérification automatique du signe de la rotation autour de +Y pour écarter +X vers +X
+            var qTest = Quaternion.FromAxisAngle(Vector3.UnitY, spreadRad);
+            Vector3 vTest = Vector3.Transform(new Vector3(0f, 0f, -1f), qTest);
+            float signL = vTest.X >= 0f ? 1f : -1f;
+
+            void RotateThigh(int idx, float angle)
+            {
+                if (idx < 0 || idx >= bones.Count) return;
+                var b = bones[idx];
+                Matrix4 parentW = (b.ParentId >= 0 && b.ParentId < bones.Count && b.ParentId != idx)
+                    ? oldWorld[b.ParentId]
+                    : Matrix4.Identity;
+                if (Math.Abs(parentW.Determinant) < 1e-6f) return;
+
+                Matrix4 rotW = Matrix4.CreateFromQuaternion(Quaternion.FromAxisAngle(Vector3.UnitY, angle));
+                Vector3 pivot = oldWorld[idx].Row3.Xyz;
+                Matrix4 wRotOnly = oldWorld[idx];
+                wRotOnly.Row3 = new Vector4(0f, 0f, 0f, 1f);
+                Matrix4 newWorld = wRotOnly * rotW;
+                newWorld.Row3 = new Vector4(pivot, 1f);
+
+                Matrix4 newLocal = newWorld * Matrix4.Invert(parentW);
+                b.LocalRotation = newLocal.ExtractRotation();
+                b.LocalPosition = newLocal.Row3.Xyz;
+            }
+
+            RotateThigh(lThigh, signL * spreadRad);
+            RotateThigh(rThigh, -signL * spreadRad);
+
+            var newWorld = ComputeBindWorldMatrices(bones);
+            skinDelta = new Matrix4[bones.Count];
+            for (int i = 0; i < bones.Count; i++)
+            {
+                skinDelta[i] = Math.Abs(oldWorld[i].Determinant) > 1e-6f
+                    ? Matrix4.Invert(oldWorld[i]) * newWorld[i]
+                    : Matrix4.Identity;
+                if (Math.Abs(newWorld[i].Determinant) > 1e-6f)
+                    bones[i].InverseBindMatrix = Matrix4.Invert(newWorld[i]);
+            }
+            return true;
+        }
+
+        private static void ApplyMaleWideLegTPoseToGlbData(GlbModelData data)
+        {
+            if (data == null || data.Bones == null || data.Bones.Count < 10) return;
+            var oldBind = ComputeBindWorldMatrices(data.Bones);
+            float spread = ComputeMaleWideLegSpreadRadians(data.Bones, oldBind);
+            if (spread <= 1e-4f) return;
+
+            // Cloner les os pour ne pas modifier les os live du viewer
+            var clonedBones = new List<GrannyBone>(data.Bones.Count);
+            foreach (var b in data.Bones)
+            {
+                clonedBones.Add(new GrannyBone
+                {
+                    Id = b.Id,
+                    ParentId = b.ParentId,
+                    Name = b.Name,
+                    LocalPosition = b.LocalPosition,
+                    LocalRotation = b.LocalRotation,
+                    LocalScaleShear = b.LocalScaleShear,
+                    InverseBindMatrix = b.InverseBindMatrix
+                });
+            }
+
+            if (!ApplyMaleWideLegSpreadToBones(clonedBones, spread, out var skinDelta) || skinDelta == null) return;
+            data.Bones = clonedBones;
+
+            // Déformer les sommets et normales skinnés dans la nouvelle T-pose jambes écartées
+            foreach (var part in data.Parts)
+            {
+                if (part.Vertices == null || part.Skin == null || part.Skin.Length != part.Vertices.Length) continue;
+                var newVerts = new Vector3[part.Vertices.Length];
+                var newNorms = part.Normals != null && part.Normals.Length == part.Vertices.Length ? new Vector3[part.Normals.Length] : null;
+                for (int v = 0; v < part.Vertices.Length; v++)
+                {
+                    var infs = part.Skin[v];
+                    if (infs == null || infs.Length == 0)
+                    {
+                        newVerts[v] = part.Vertices[v];
+                        if (newNorms != null) newNorms[v] = part.Normals![v];
+                        continue;
+                    }
+                    Vector3 vp = Vector3.Zero;
+                    Vector3 vn = Vector3.Zero;
+                    float wSum = 0f;
+                    foreach (var inf in infs)
+                    {
+                        if (inf.BoneId < 0 || inf.BoneId >= skinDelta.Length || inf.Weight <= 0f) continue;
+                        var m = skinDelta[inf.BoneId];
+                        vp += Vector3.TransformPosition(part.Vertices[v], m) * inf.Weight;
+                        if (newNorms != null) vn += Vector3.TransformNormal(part.Normals![v], m) * inf.Weight;
+                        wSum += inf.Weight;
+                    }
+                    if (wSum > 1e-4f)
+                    {
+                        newVerts[v] = vp / wSum;
+                        if (newNorms != null) newNorms[v] = vn.LengthSquared > 1e-6f ? vn.Normalized() : part.Normals![v];
+                    }
+                    else
+                    {
+                        newVerts[v] = part.Vertices[v];
+                        if (newNorms != null) newNorms[v] = part.Normals![v];
+                    }
+                }
+                part.Vertices = newVerts;
+                if (newNorms != null) part.Normals = newNorms;
+            }
         }
 
         private static int FindBestAttachmentBone(List<GrannyBone> bones, Vector3[] vertices)

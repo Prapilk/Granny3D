@@ -111,13 +111,14 @@ namespace UoFiddler.Plugin.Granny3D
                 extractedMap[$"*{i}"] = savedName;
             }
 
+            // Priorité aux textures Assimp (scene.Textures) pour les index "*0", "*1"... car les matériaux FBX
+            // référencent directement l'index de scene.Textures (évite tout décalage ou miniature EXIF).
             if (scene.TextureCount > 0)
             {
                 for (int ti = 0; ti < scene.TextureCount; ti++)
                 {
-                    if (extractedMap.ContainsKey($"*{ti}")) continue;
                     var emb = scene.Textures[ti];
-                    if (emb != null && emb.IsCompressed && emb.CompressedData != null)
+                    if (emb != null && emb.IsCompressed && emb.CompressedData != null && emb.CompressedData.Length > 0)
                     {
                         string ext = (emb.CompressedData.Length >= 3 && emb.CompressedData[0] == 0xFF && emb.CompressedData[1] == 0xD8 && emb.CompressedData[2] == 0xFF) ? ".jpg" : ".png";
                         string embFn = $"tex_{ti}{ext}";
@@ -1534,14 +1535,24 @@ namespace UoFiddler.Plugin.Granny3D
                         break;
                     }
 
-                    int end = isPng ? IndexOfBytes(fbx, iendSig, start + 8) : IndexOfBytes(fbx, jendSig, start + 3);
-                    if (end < 0)
+                    int end;
+                    if (isPng)
                     {
-                        pos = start + (isPng ? 8 : 3);
-                        continue;
+                        int iend = IndexOfBytes(fbx, iendSig, start + 8);
+                        if (iend < 0) { pos = start + 8; continue; }
+                        end = iend + 8;
+                    }
+                    else
+                    {
+                        end = FindJpegEnd(fbx, start);
+                        if (end < 0)
+                        {
+                            int jend = IndexOfBytes(fbx, jendSig, start + 3);
+                            if (jend < 0) { pos = start + 3; continue; }
+                            end = jend + 2;
+                        }
                     }
 
-                    end += isPng ? 8 : 2;
                     int length = end - start;
                     if (length <= 0 || start + length > fbx.Length)
                     {
@@ -1570,6 +1581,54 @@ namespace UoFiddler.Plugin.Granny3D
             catch { }
 
             return result;
+        }
+
+        /// <summary>
+        /// Parcourt proprement les segments JPEG (APP0..APP15, EXIF, DQT, DHT, SOS) pour trouver la vraie fin
+        /// (FF D9) d'un JPEG sans s'arrêter sur la miniature EXIF interne !
+        /// </summary>
+        private static int FindJpegEnd(byte[] buf, int start)
+        {
+            if (start < 0 || start + 4 > buf.Length) return -1;
+            if (buf[start] != 0xFF || buf[start + 1] != 0xD8) return -1;
+            int i = start + 2;
+            while (i + 1 < buf.Length)
+            {
+                if (buf[i] != 0xFF)
+                {
+                    i++;
+                    continue;
+                }
+                while (i + 1 < buf.Length && buf[i + 1] == 0xFF) i++;
+                if (i + 1 >= buf.Length) return -1;
+                byte marker = buf[i + 1];
+                if (marker == 0xD9) return i + 2; // EOI
+                if (marker == 0x00 || (marker >= 0xD0 && marker <= 0xD8) || marker == 0x01)
+                {
+                    i += 2;
+                    continue;
+                }
+                if (i + 3 >= buf.Length) return -1;
+                int segLen = (buf[i + 2] << 8) | buf[i + 3];
+                if (segLen < 2 || i + 2 + segLen > buf.Length) return -1;
+                i += 2 + segLen;
+                if (marker == 0xDA) // SOS : parcourir les données compressées jusqu'au prochain marqueur non-stuffé
+                {
+                    while (i + 1 < buf.Length)
+                    {
+                        if (buf[i] == 0xFF)
+                        {
+                            byte next = buf[i + 1];
+                            if (next == 0x00 || (next >= 0xD0 && next <= 0xD7)) { i += 2; continue; }
+                            if (next == 0xFF) { i++; continue; }
+                            if (next == 0xD9) return i + 2; // EOI
+                            break; // autre marqueur (ex: DHT/SOS progressif), reprendre la boucle externe
+                        }
+                        i++;
+                    }
+                }
+            }
+            return -1;
         }
 
         private static List<(string Filename, byte[] Data)> ExtractGltfTextures(string path)

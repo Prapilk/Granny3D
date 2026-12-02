@@ -14508,6 +14508,21 @@ namespace UoFiddler.Plugin.Granny3D
             if (_currentAnimation != null)
                 EnsureAnimationBindings(_currentAnimation);
 
+            // En T-pose (aucune animation active), si le personnage est H_Male (jambes nativement resserrées
+            // vers l'intérieur ±5.1 cm), calculer l'angle d'écartement pour égaler E_Male_Leather01_Pants_V2 (±11.0 cm).
+            float sceneMaleLegSpread = 0f;
+            if (_currentAnimation == null)
+            {
+                foreach (var m in _loadedMeshes)
+                {
+                    if (m.Bones != null && m.Bones.Count >= 10)
+                    {
+                        float sp = GlbExporter.ComputeMaleWideLegSpreadRadians(m.Bones, GlbExporter.ComputeBindWorldMatrices(m.Bones));
+                        if (sp > sceneMaleLegSpread) sceneMaleLegSpread = sp;
+                    }
+                }
+            }
+
             foreach (var lm in _loadedMeshes)
             {
                 if (lm.Bones.Count == 0) continue;
@@ -14721,6 +14736,47 @@ namespace UoFiddler.Plugin.Granny3D
                 }
 
                 ComputeWorldMatrices(lm);
+
+                // T-pose jambes droites pour H_Male (aligné sur l'écartement de E_Male_Leather01_Pants_V2 : pieds ±11 cm)
+                if (anim == null && sceneMaleLegSpread > 1e-4f && !(_poseHasAbsolute && _poseAbsolute.Count > 0))
+                {
+                    bool isCustomWideChar = GrannyModelFile.IsModelFile(lm.SourcePath) &&
+                        GlbExporter.ComputeMaleWideLegSpreadRadians(lm.Bones, lm.WorldMatrices) <= 1e-4f;
+                    if (!isCustomWideChar)
+                    {
+                        int lThighIdx = -1, rThighIdx = -1;
+                        for (int bi = 0; bi < boneCount; bi++)
+                        {
+                            if (lm.Bones[bi].Name.Equals("Bip01 L Thigh", StringComparison.OrdinalIgnoreCase)) lThighIdx = bi;
+                            else if (lm.Bones[bi].Name.Equals("Bip01 R Thigh", StringComparison.OrdinalIgnoreCase)) rThighIdx = bi;
+                        }
+                        if (lThighIdx >= 0 || rThighIdx >= 0)
+                        {
+                            var qTest = Quaternion.FromAxisAngle(Vector3.UnitY, sceneMaleLegSpread);
+                            Vector3 vTest = Vector3.Transform(new Vector3(0f, 0f, -1f), qTest);
+                            float signL = vTest.X >= 0f ? 1f : -1f;
+
+                            void ApplySpread(int idx, float angle)
+                            {
+                                if (idx < 0 || idx >= boneCount) return;
+                                int p = lm.Bones[idx].ParentId;
+                                Matrix4 parentW = (p >= 0 && p < boneCount && p != idx) ? lm.WorldMatrices[p] : Matrix4.Identity;
+                                if (Math.Abs(parentW.Determinant) < 1e-6f) return;
+                                Matrix4 rotW = Matrix4.CreateFromQuaternion(Quaternion.FromAxisAngle(Vector3.UnitY, angle));
+                                Vector3 pivot = lm.WorldMatrices[idx].Row3.Xyz;
+                                Matrix4 wRotOnly = lm.WorldMatrices[idx];
+                                wRotOnly.Row3 = new Vector4(0f, 0f, 0f, 1f);
+                                Matrix4 newWorld = wRotOnly * rotW;
+                                newWorld.Row3 = new Vector4(pivot, 1f);
+                                lm.LocalMatrices[idx] = newWorld * Matrix4.Invert(parentW);
+                            }
+
+                            ApplySpread(lThighIdx, signL * sceneMaleLegSpread);
+                            ApplySpread(rThighIdx, -signL * sceneMaleLegSpread);
+                            ComputeWorldMatrices(lm);
+                        }
+                    }
+                }
 
                 // Mount placement: scale about the root then translate, so the whole
                 // mount is resized/repositioned under the rider in world space.
