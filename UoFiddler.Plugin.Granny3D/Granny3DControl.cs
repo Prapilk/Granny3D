@@ -205,6 +205,19 @@ namespace UoFiddler.Plugin.Granny3D
         public VertexInfluence[][] PreWeldOriginalSkin;
         public bool HasWeldUndo;
 
+        // Anti-traversée corps (Surface-Bound Anti-Clip) : garantit en O(1)/sommet qu'un accessoire
+        // skinné (armure, chemise, pantalon, chaussures) ne traverse jamais le mesh du corps dessous !
+        public struct BodySurfaceBind
+        {
+            public int BodyMeshIdx;
+            public int V0, V1, V2;
+            public float B0, B1, B2;
+            public float MinClearance;
+        }
+        public LoadedMesh[] AntiClipBodyRefs;
+        public BodySurfaceBind[] AntiClipBinds;
+        public int AntiClipBodyHash;
+
         // Position-weld map: vertices that sit at the same 3D position (double-sided
         // geometry / UV-seam duplicates) share one particle. Cloth Pos/Prev/Pin are
         // indexed by particle id (0..WeldCount-1); ClothRep[p] is a representative
@@ -877,8 +890,9 @@ namespace UoFiddler.Plugin.Granny3D
         private bool _useNormalMap = true;
         private float _normalMapStrength = 1.0f;
         private bool _normalMapInvertY = false;
-        private CheckBox chkNormalMap, chkNormalInvertY;
+        private CheckBox chkNormalMap, chkNormalInvertY, chkAntiClipBody;
         private NumericUpDown nudNormalStrength;
+        private bool _antiClipBody = true;
         private bool _initialLoadPending;
 
         // UO render view (right half of the viewport): orthographic 2:1 isometric,
@@ -3064,10 +3078,27 @@ namespace UoFiddler.Plugin.Granny3D
             };
             nudNormalStrength.ValueChanged += (s, e) => { _normalMapStrength = (float)nudNormalStrength.Value; if (glControl != null) glControl.Invalidate(); };
 
+            chkAntiClipBody = new CheckBox
+            {
+                Text = "Anti-traversée corps (Auto)",
+                Location = new Point(8, 534),
+                Width = 230,
+                Height = 20,
+                Checked = true,
+                ForeColor = Color.LightGreen,
+                Font = new Font("Segoe UI", 8.2f, FontStyle.Bold)
+            };
+            chkAntiClipBody.CheckedChanged += (s, e) =>
+            {
+                _antiClipBody = chkAntiClipBody.Checked;
+                ApplyAnimationPose(_currentTime);
+                if (glControl != null && glControl.IsHandleCreated) glControl.Invalidate();
+            };
+
             var lblCamInfo = new Label
             {
                 Text = "Préréglages caméra & rendu UO",
-                Location = new Point(8, 536),
+                Location = new Point(8, 558),
                 Width = 230,
                 Height = 20,
                 ForeColor = Color.DarkGray,
@@ -3079,7 +3110,7 @@ namespace UoFiddler.Plugin.Granny3D
                 chkUoFeet, nudUoOffX, nudUoOffY, chkUoRef, nudUoRefAction, nudUoRefFrame,
                 nudUoRefScale, nudUoRefOpacity, nudUoYaw, nudUoGlobal,
                 btnPresetPerso, btnPresetMonstre, btnResetCamera, btnSaveCamera, btnLoadCamera,
-                chkNormalMap, chkNormalInvertY, lblNormalStr, nudNormalStrength, lblCamInfo
+                chkNormalMap, chkNormalInvertY, lblNormalStr, nudNormalStrength, chkAntiClipBody, lblCamInfo
             });
 
             var pnlPlayRow = new Panel { Dock = DockStyle.Top, Height = 540 };
@@ -8246,11 +8277,53 @@ namespace UoFiddler.Plugin.Granny3D
         private void SubdivideSelectedMesh(bool smooth)
         {
             var idxs = GetSelectedMeshIndices();
-            int si = idxs.Count > 0 ? idxs[0] : -1;
-            if (si < 0 || si >= _loadedMeshes.Count) { Log("Subdiviser : aucun mesh sélectionné."); return; }
-            var lm = _loadedMeshes[si];
-            if (lm.BaseVertices == null || lm.Indices == null || lm.CornerVertex == null || lm.Interleaved == null) return;
+            if (idxs.Count == 0) { Log("Subdiviser : aucun mesh sélectionné."); return; }
 
+            int totalSubdivided = 0;
+            int totalVertsAfter = 0;
+            int totalTrisAfter = 0;
+            bool subdividedBody = false;
+
+            foreach (int si in idxs)
+            {
+                if (si < 0 || si >= _loadedMeshes.Count) continue;
+                var lm = _loadedMeshes[si];
+                if (lm.Hidden) continue; // Ignorer le placeholder caché H_Male_Lod2 / H_Female_Lod2 (19 sommets) !
+                if (lm.BaseVertices == null || lm.Indices == null || lm.CornerVertex == null || lm.Interleaved == null) continue;
+                if (lm.Indices.Length / 3 > 120000)
+                {
+                    Log($"Subdiviser : '{lm.Name}' ignoré (déjà > 120 000 triangles).");
+                    continue;
+                }
+
+                SubdivideSingleMesh(lm, smooth);
+                totalSubdivided++;
+                totalVertsAfter += lm.BaseVertices.Length;
+                totalTrisAfter += lm.Indices.Length / 3;
+                if (lm.CutoutRole == MeshCutoutRole.Body) subdividedBody = true;
+            }
+
+            if (totalSubdivided == 0)
+            {
+                Log("Subdiviser : aucun mesh visible à subdiviser dans la sélection.");
+                return;
+            }
+
+            // Si un mesh du corps a été subdivisé, invalider le cache Anti-traversée des accessoires pour qu'il se recale sur le nouveau maillage fin
+            if (subdividedBody)
+            {
+                foreach (var m in _loadedMeshes) m.AntiClipBodyHash = 0;
+            }
+
+            ResetAllCloth();
+            ApplyAnimationPose(_currentTime);
+            UpdateModelInfo();
+            if (glControl != null && glControl.IsHandleCreated) glControl.Invalidate();
+            Log($"Subdiviser{(smooth ? " + Arrondir" : "")} : {totalSubdivided} mesh(s) -> total verts={totalVertsAfter:N0}, triangles={totalTrisAfter:N0}");
+        }
+
+        private void SubdivideSingleMesh(LoadedMesh lm, bool smooth)
+        {
             int V = lm.BaseVertices.Length;
             int cc = lm.CornerVertex.Length;
             var oldV = lm.BaseVertices;
@@ -8329,42 +8402,50 @@ namespace UoFiddler.Plugin.Granny3D
                 {
                     var verts = lm.BaseVertices;
                     int cc2 = outIdx.Count;
-                    // Build adjacency
                     var adj = new HashSet<int>[nV];
                     for (int i = 0; i < nV; i++) adj[i] = new HashSet<int>();
+                    var edgeUse = new Dictionary<long, int>(cc2);
+
+                    void AddEdgeUse(int p, int q)
+                    {
+                        if (p < 0 || p >= nV || q < 0 || q >= nV || p == q) return;
+                        adj[p].Add(q); adj[q].Add(p);
+                        long k = p < q ? (((long)p << 32) | (uint)q) : (((long)q << 32) | (uint)p);
+                        edgeUse[k] = edgeUse.TryGetValue(k, out int cnt) ? cnt + 1 : 1;
+                    }
+
                     for (int c = 0; c < cc2; c += 3)
                     {
-                        int a = outIdx[c], b = outIdx[c+1], c2v = outIdx[c+2];
-                        if (a>=0&&a<nV&&b>=0&&b<nV){ adj[a].Add(b); adj[b].Add(a); }
-                        if (b>=0&&b<nV&&c2v>=0&&c2v<nV){ adj[b].Add(c2v); adj[c2v].Add(b); }
-                        if (c2v>=0&&c2v<nV&&a>=0&&a<nV){ adj[c2v].Add(a); adj[a].Add(c2v); }
+                        int a = outIdx[c], b = outIdx[c + 1], c2v = outIdx[c + 2];
+                        AddEdgeUse(a, b);
+                        AddEdgeUse(b, c2v);
+                        AddEdgeUse(c2v, a);
                     }
-                    // Compute edge lengths and detect boundary
+
+                    // Détection exacte des sommets de bordure (arête ouverte = 1 seul triangle) :
+                    // on les fige pour éviter tout écartement / fissure aux jointures Torso/Pelvis/Jambes/Bras !
+                    var isBoundary = new bool[nV];
+                    foreach (var kv in edgeUse)
+                    {
+                        if (kv.Value == 1)
+                        {
+                            int p = (int)(kv.Key >> 32);
+                            int q = (int)(kv.Key & 0xFFFFFFFF);
+                            isBoundary[p] = true;
+                            isBoundary[q] = true;
+                        }
+                    }
+
                     var newPos = new Vector3[nV];
                     for (int i = 0; i < nV; i++)
                     {
                         var list = adj[i];
-                        if (list.Count == 0) { newPos[i] = verts[i]; continue; }
-                        // boundary if degree unusual? or just smooth less on boundary
-                        bool boundary = list.Count < 4; // rough for UO cloth
-                        if (i < V)
-                        {
-                            // original verts - only smooth interior faces, less on edges
-                            Vector3 avg = Vector3.Zero;
-                            foreach (int nb in list) avg += verts[nb];
-                            avg /= list.Count;
-                            float t = boundary ? 0.12f : 0.18f;
-                            newPos[i] = Vector3.Lerp(verts[i], avg, t);
-                        }
-                        else
-                        {
-                            // midpoints - gentle, skip heavy smoothing near boundary
-                            Vector3 avg = Vector3.Zero;
-                            foreach (int nb in list) avg += verts[nb];
-                            avg /= list.Count;
-                            float t = boundary ? 0.08f : 0.14f;
-                            newPos[i] = Vector3.Lerp(verts[i], avg, t);
-                        }
+                        if (list.Count == 0 || isBoundary[i]) { newPos[i] = verts[i]; continue; }
+                        Vector3 avg = Vector3.Zero;
+                        foreach (int nb in list) avg += verts[nb];
+                        avg /= list.Count;
+                        float t = (i < V) ? 0.22f : 0.16f;
+                        newPos[i] = Vector3.Lerp(verts[i], avg, t);
                     }
                     lm.BaseVertices = newPos;
                 }
@@ -8391,15 +8472,8 @@ namespace UoFiddler.Plugin.Granny3D
             BuildCornerData(lm, lm.CornerUVs);
             SetupMeshVBO(lm);
             lm.DeformedCache = new Vector3[lm.BaseVertices.Length];
-            ClearClothBake(lm);              // particle count changed -> must re-bake
+            ClearClothBake(lm);
             if (lm.IsCloth) BuildClothFromMesh(lm);
-
-            ResetAllCloth();
-            ApplyAnimationPose(_currentTime);
-            UpdateModelInfo();
-            if (glControl != null && glControl.IsHandleCreated) glControl.Invalidate();
-            Log($"Subdiviser : '{lm.Name}' -> verts={lm.BaseVertices.Length} triangles={lm.Indices.Length / 3}" +
-                (lm.IsCloth ? $" (particules={lm.ClothPos.Length})" : ""));
         }
 
         private static VertexInfluence[] MergeClusterSkin(VertexInfluence[][] skin, List<int> members)
@@ -18152,10 +18226,274 @@ namespace UoFiddler.Plugin.Granny3D
         }
 
 
+        // ==================== ANTI-TRAVERSÉE CORPS (SURFACE-BOUND ANTI-CLIP) ====================
+        // Lie en T-pose (une seule fois) chaque sommet d'un accessoire skinné au triangle le plus proche
+        // du corps dessous (même membre), puis garantit à chaque frame d'animation (en O(1)/sommet)
+        // que l'accessoire ne passe JAMAIS sous la surface du corps (ex: dos sur Victory_01, cuisse sur walk).
+
+        private static int GetBoneLimbGroup(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return -1;
+            string l = name.ToLowerInvariant();
+            bool isL = l.Contains(" l ") || l.Contains("_l_") || l.Contains("left") || l.EndsWith("_l") || l.StartsWith("l_") || l.StartsWith("l ");
+            bool isR = l.Contains(" r ") || l.Contains("_r_") || l.Contains("right") || l.EndsWith("_r") || l.StartsWith("r_") || l.StartsWith("r ");
+            if (l.Contains("thigh") || l.Contains("calf") || l.Contains("shin") || l.Contains("knee") || l.Contains("foot") || l.Contains("toe") || l.Contains("ankle") || l.Contains("leg"))
+                return isL ? 3 : (isR ? 4 : -1);
+            if (l.Contains("arm") || l.Contains("hand") || l.Contains("wrist") || l.Contains("finger") || l.Contains("thumb") || l.Contains("clavicle") || l.Contains("shoulder"))
+                return isL ? 1 : (isR ? 2 : -1);
+            if (l.Contains("head")) return 5;
+            if (l.Contains("pelvis") || l.Contains("hip") || l.Contains("spine") || l.Contains("chest") || l.Contains("neck") || l.Contains("torso"))
+                return 0;
+            return -1;
+        }
+
+        private static bool AreLimbGroupsCompatible(int accLimb, int bodyLimb)
+        {
+            if (accLimb < 0 || bodyLimb < 0) return true;
+            if (accLimb == bodyLimb) return true;
+            if ((accLimb == 3 || accLimb == 4) && bodyLimb == 0) return true; // cuisses / bassin
+            if (accLimb == 0 && (bodyLimb == 3 || bodyLimb == 4)) return true; // tunique / haut cuisses
+            if ((accLimb == 1 || accLimb == 2) && bodyLimb == 0) return true; // épaules / torse
+            return false;
+        }
+
+        private static Vector3 ClosestPointOnTriangleBary(Vector3 p, Vector3 a, Vector3 b, Vector3 c, out float b0, out float b1, out float b2)
+        {
+            Vector3 ab = b - a, ac = c - a, ap = p - a;
+            float d1 = Vector3.Dot(ab, ap), d2 = Vector3.Dot(ac, ap);
+            if (d1 <= 0f && d2 <= 0f) { b0 = 1f; b1 = 0f; b2 = 0f; return a; }
+
+            Vector3 bp = p - b;
+            float d3 = Vector3.Dot(ab, bp), d4 = Vector3.Dot(ac, bp);
+            if (d3 >= 0f && d4 <= d3) { b0 = 0f; b1 = 1f; b2 = 0f; return b; }
+
+            float vc = d1 * d4 - d3 * d2;
+            if (vc <= 0f && d1 >= 0f && d3 <= 0f)
+            {
+                float v = d1 / (d1 - d3);
+                b0 = 1f - v; b1 = v; b2 = 0f;
+                return a + ab * v;
+            }
+
+            Vector3 cp = p - c;
+            float d5 = Vector3.Dot(ab, cp), d6 = Vector3.Dot(ac, cp);
+            if (d6 >= 0f && d5 <= d6) { b0 = 0f; b1 = 0f; b2 = 1f; return c; }
+
+            float vb = d5 * d2 - d1 * d6;
+            if (vb <= 0f && d2 >= 0f && d6 <= 0f)
+            {
+                float w = d2 / (d2 - d6);
+                b0 = 1f - w; b1 = 0f; b2 = w;
+                return a + ac * w;
+            }
+
+            float va = d3 * d6 - d5 * d4;
+            if (va <= 0f && (d4 - d3) >= 0f && (d5 - d6) >= 0f)
+            {
+                float w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+                b0 = 0f; b1 = 1f - w; b2 = w;
+                return b + (c - b) * w;
+            }
+
+            float denom = 1f / (va + vb + vc);
+            float v2 = vb * denom;
+            float w2 = vc * denom;
+            b0 = 1f - v2 - w2; b1 = v2; b2 = w2;
+            return a + ab * v2 + ac * w2;
+        }
+
+        private void EnsureBodySurfaceBinds(LoadedMesh lm, bool hasTweak)
+        {
+            var bodies = new List<LoadedMesh>();
+            int hash = lm.BaseVertices.Length * 397;
+            hash ^= lm.AttachOffset.GetHashCode();
+            hash ^= lm.PartScale.GetHashCode();
+            hash ^= lm.AttachRotation.GetHashCode();
+
+            foreach (var m in _loadedMeshes)
+            {
+                if (ReferenceEquals(m, lm) || m.Hidden) continue;
+                if (m.CutoutRole != MeshCutoutRole.Body) continue;
+                if (m.BaseVertices == null || m.BaseVertices.Length < 3 || m.Indices == null || m.Indices.Length < 3) continue;
+                if (!string.IsNullOrEmpty(m.CharSlot) &&
+                    (m.CharSlot.Equals("hair", StringComparison.OrdinalIgnoreCase) || m.CharSlot.Equals("beard", StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                bodies.Add(m);
+                hash = unchecked(hash * 31 + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(m) + m.BaseVertices.Length);
+            }
+
+            if (bodies.Count == 0)
+            {
+                lm.AntiClipBodyRefs = null;
+                lm.AntiClipBinds = null;
+                lm.AntiClipBodyHash = 0;
+                return;
+            }
+
+            if (lm.AntiClipBinds != null && lm.AntiClipBinds.Length == lm.BaseVertices.Length && lm.AntiClipBodyHash == hash)
+                return;
+
+            // Préparer la table plate des triangles du corps en pose repos (T-pose)
+            var triBody = new List<int>();
+            var triV0 = new List<int>();
+            var triV1 = new List<int>();
+            var triV2 = new List<int>();
+            var triA = new List<Vector3>();
+            var triB = new List<Vector3>();
+            var triC = new List<Vector3>();
+            var triN = new List<Vector3>();
+            var triMin = new List<Vector3>();
+            var triMax = new List<Vector3>();
+            var triLimb = new List<int>();
+
+            const float maxBindDist = 0.065f; // 6.5 cm autour du corps en T-pose
+
+            for (int bi = 0; bi < bodies.Count; bi++)
+            {
+                var bm = bodies[bi];
+                int bvCount = bm.BaseVertices.Length;
+                int[] bLimbPerVert = new int[bvCount];
+                for (int i = 0; i < bvCount; i++)
+                {
+                    int lg = -1;
+                    if (bm.Skin != null && i < bm.Skin.Length && bm.Skin[i] != null && bm.Skin[i].Length > 0 && bm.Bones != null)
+                    {
+                        int bid = bm.Skin[i][0].BoneId;
+                        if (bid >= 0 && bid < bm.Bones.Count) lg = GetBoneLimbGroup(bm.Bones[bid].Name);
+                    }
+                    bLimbPerVert[i] = lg;
+                }
+
+                for (int t = 0; t + 2 < bm.Indices.Length; t += 3)
+                {
+                    int i0 = bm.Indices[t], i1 = bm.Indices[t + 1], i2 = bm.Indices[t + 2];
+                    if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= bvCount || i1 >= bvCount || i2 >= bvCount) continue;
+                    Vector3 a = bm.BaseVertices[i0], b = bm.BaseVertices[i1], c = bm.BaseVertices[i2];
+                    Vector3 fn = Vector3.Cross(b - a, c - a);
+                    float fnLen = fn.Length;
+                    if (fnLen < 1e-7f) continue;
+                    triBody.Add(bi);
+                    triV0.Add(i0); triV1.Add(i1); triV2.Add(i2);
+                    triA.Add(a); triB.Add(b); triC.Add(c);
+                    triN.Add(fn / fnLen);
+                    triMin.Add(new Vector3(Math.Min(a.X, Math.Min(b.X, c.X)) - maxBindDist, Math.Min(a.Y, Math.Min(b.Y, c.Y)) - maxBindDist, Math.Min(a.Z, Math.Min(b.Z, c.Z)) - maxBindDist));
+                    triMax.Add(new Vector3(Math.Max(a.X, Math.Max(b.X, c.X)) + maxBindDist, Math.Max(a.Y, Math.Max(b.Y, c.Y)) + maxBindDist, Math.Max(a.Z, Math.Max(b.Z, c.Z)) + maxBindDist));
+                    triLimb.Add(bLimbPerVert[i0] >= 0 ? bLimbPerVert[i0] : (bLimbPerVert[i1] >= 0 ? bLimbPerVert[i1] : bLimbPerVert[i2]));
+                }
+            }
+
+            int vcount = lm.BaseVertices.Length;
+            int tCount = triBody.Count;
+            var binds = new LoadedMesh.BodySurfaceBind[vcount];
+            bool hasWrap = lm.WrapSource != null && lm.WrapSkin != null;
+            var accBones = hasWrap ? lm.WrapSource.Bones : lm.Bones;
+            var accSkin = hasWrap ? lm.WrapSkin : lm.Skin;
+            float maxDist2 = maxBindDist * maxBindDist;
+
+            Parallel.For(0, vcount, v =>
+            {
+                binds[v].BodyMeshIdx = -1;
+                Vector3 p = hasTweak ? ApplyMeshTweak(lm, lm.BaseVertices[v], false, default) : lm.BaseVertices[v];
+                int accLimb = -1;
+                if (accSkin != null && v < accSkin.Length && accSkin[v] != null && accSkin[v].Length > 0 && accBones != null)
+                {
+                    int bid = accSkin[v][0].BoneId;
+                    if (bid >= 0 && bid < accBones.Count) accLimb = GetBoneLimbGroup(accBones[bid].Name);
+                }
+
+                float bestD2 = maxDist2;
+                int bestT = -1;
+                float bestB0 = 0f, bestB1 = 0f, bestB2 = 0f, bestSigned = 0f;
+
+                for (int t = 0; t < tCount; t++)
+                {
+                    Vector3 mn = triMin[t], mx = triMax[t];
+                    if (p.X < mn.X || p.X > mx.X || p.Y < mn.Y || p.Y > mx.Y || p.Z < mn.Z || p.Z > mx.Z) continue;
+                    if (!AreLimbGroupsCompatible(accLimb, triLimb[t])) continue;
+
+                    Vector3 q = ClosestPointOnTriangleBary(p, triA[t], triB[t], triC[t], out float b0, out float b1, out float b2);
+                    Vector3 diff = p - q;
+                    float d2 = diff.LengthSquared;
+                    if (d2 >= bestD2) continue;
+
+                    float sDist = Vector3.Dot(diff, triN[t]);
+                    if (sDist < -0.012f) continue; // doit être côté extérieur en T-pose
+
+                    bestD2 = d2;
+                    bestT = t;
+                    bestB0 = b0; bestB1 = b1; bestB2 = b2;
+                    bestSigned = sDist;
+                }
+
+                if (bestT >= 0)
+                {
+                    binds[v] = new LoadedMesh.BodySurfaceBind
+                    {
+                        BodyMeshIdx = triBody[bestT],
+                        V0 = triV0[bestT],
+                        V1 = triV1[bestT],
+                        V2 = triV2[bestT],
+                        B0 = bestB0,
+                        B1 = bestB1,
+                        B2 = bestB2,
+                        MinClearance = Math.Clamp(Math.Max(0.006f, bestSigned * 0.80f), 0.006f, 0.035f)
+                    };
+                }
+            });
+
+            lm.AntiClipBodyRefs = bodies.ToArray();
+            lm.AntiClipBinds = binds;
+            lm.AntiClipBodyHash = hash;
+        }
+
+        private void ApplyBodySurfaceAntiClip(LoadedMesh lm, bool hasTweak)
+        {
+            if (lm == null || lm.BaseVertices == null || lm.DeformedCache == null) return;
+            EnsureBodySurfaceBinds(lm, hasTweak);
+            if (lm.AntiClipBinds == null || lm.AntiClipBodyRefs == null) return;
+
+            int vcount = lm.DeformedCache.Length;
+            var binds = lm.AntiClipBinds;
+            var refs = lm.AntiClipBodyRefs;
+            if (binds.Length != vcount) return;
+
+            Parallel.For(0, vcount, v =>
+            {
+                var b = binds[v];
+                if (b.BodyMeshIdx < 0 || b.BodyMeshIdx >= refs.Length) return;
+                var bm = refs[b.BodyMeshIdx];
+                if (bm == null || bm.Hidden || bm.DeformedCache == null) return;
+                int bLen = bm.DeformedCache.Length;
+                if (b.V0 >= bLen || b.V1 >= bLen || b.V2 >= bLen) return;
+
+                Vector3 va = bm.DeformedCache[b.V0];
+                Vector3 vb = bm.DeformedCache[b.V1];
+                Vector3 vc = bm.DeformedCache[b.V2];
+                Vector3 q = va * b.B0 + vb * b.B1 + vc * b.B2;
+                Vector3 fn = Vector3.Cross(vb - va, vc - va);
+                float fnLen = fn.Length;
+                if (fnLen < 1e-7f) return;
+                Vector3 n = fn / fnLen;
+
+                Vector3 p = lm.DeformedCache[v];
+                float curDist = Vector3.Dot(p - q, n);
+                if (curDist < b.MinClearance)
+                {
+                    float push = Math.Min(0.12f, b.MinClearance - curDist);
+                    lm.DeformedCache[v] = p + n * push;
+                }
+            });
+        }
+
         private void RefreshVertexBuffers(bool includeNormals, Vector3 riderOffset = default)
         {
+            // Deux passes ordonnées : 0 = Corps & Montures (met à jour leur DeformedCache en premier),
+            // 1 = Accessoires & Vêtements (peuvent ainsi appliquer l'anti-traversée exacte sur le corps déformé).
+            for (int rolePass = 0; rolePass < 2; rolePass++)
             foreach (var lm in _loadedMeshes)
             {
+                bool isAcc = lm.CutoutRole == MeshCutoutRole.Accessory;
+                if ((rolePass == 0 && isAcc) || (rolePass == 1 && !isAcc)) continue;
                 if (lm.Interleaved == null || lm.Hidden) continue;
 
                 int vcount = lm.BaseVertices.Length;
@@ -18291,6 +18629,13 @@ namespace UoFiddler.Plugin.Granny3D
                 if (lm.IsSkirtMode && !cloth && !lm.ForceBaseDisplay)
                 {
                     ApplyElasticSkirtPushOut(lm);
+                }
+
+                // Anti-traversée corps automatique : garantit qu'un vêtement / armure skinné qui est propre
+                // en T-pose ne rentre JAMAIS dans le dos / les cuisses / le torse du corps dessous en animation !
+                if (_antiClipBody && isAcc && skinned && !cloth && !lm.IsSkirtMode && !lm.ForceBaseDisplay && _currentAnimation != null)
+                {
+                    ApplyBodySurfaceAntiClip(lm, hasTweak);
                 }
 
                 int cornerCount = lm.Indices.Length;
