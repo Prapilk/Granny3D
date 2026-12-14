@@ -29,7 +29,8 @@ Designed for Ultima Online shard creators, artists, and modders to inspect, asse
 ### 🛡️ 3. Equipment Attachment, Posing & Cloth Simulation
 - **Bone attachment**: attach any clothing, helmet, weapon, or armor piece to any skeleton bone or skin wrap.
 - **Transform studio**: live X/Y/Z position offset, 3-axis rotation, scale, and Left ↔ Right mirroring.
-- **Geometry enhancements**: mesh subdivision (1 → 4) and surface smoothing.
+- **Geometry enhancements**: mesh subdivision (1 → 4), seam-safe surface smoothing, vertex weld and inner-layer removal.
+- **Body anti-clipping**: skinned clothing and armor stay outside the body mesh during animations.
 - **Clothing simulation**:
   - Live cloth physics simulation with gravity and stiffness.
   - Mesh-to-mesh body collision push-out margin.
@@ -42,7 +43,8 @@ Designed for Ultima Online shard creators, artists, and modders to inspect, asse
 - **Save & Load characters** (`.char` format) to easily reproduce complex multi-part NPC and player configurations.
 
 ### ⚡ 5. Mixamo & Custom 3D Import & Auto-Rigging
-- **Import FBX / OBJ / DAE / SMD** via Assimp.
+- **Import FBX / OBJ / DAE / SMD / GLB / glTF** via Assimp, with embedded texture and normal map extraction.
+- **Export GLB (glTF 2.0)**: full scene or single model with textures, skeleton and skinning.
 - **Mixamo auto-rigging**: retarget Mixamo humanoid skeletons directly onto standard UO skeletons with automatic bone weight transfer.
 
 ### 💾 6. Complete `.vd` (Ultima Online Animation) Exporter
@@ -61,7 +63,45 @@ Designed for Ultima Online shard creators, artists, and modders to inspect, asse
 
 ---
 
-## 🌟 Dernières Nouveautés & Correctifs Récents
+## 🆕 Nouveautés v1.2.0
+
+### 📦 Export & Import GLB (glTF 2.0)
+- **Export `.glb` de la scène complète** (clic droit → *📦 Exporter la scène en GLB...*) : meshes, UVs, normales, textures embarquées en PNG, squelette complet et skinning, directement utilisable dans Blender, ComfyUI, Unity, etc.
+- **Export direct d'un `.grn` / `.char`** : les personnages `H_Male` / `H_Female` sont automatiquement réassemblés (torse, bras, jambes, tête, mains, pieds...) sur leur squelette de 43 os.
+- **T-pose jambes droites pour `H_Male`** : le squelette d'origine `H_Male_Lod2.grn` a les pieds resserrés (±5,1 cm). En T-pose et à l'export `.glb`, les jambes sont maintenant écartées comme les équipements `_V2_` (±11 cm), sans aucun impact sur les animations.
+- **Import GLB multi-parties** : chaque primitive garde sa propre texture (correction des GLB ComfyUI / Hunyuan3D dont plusieurs matériaux s'appellent `PBR_Material`), skinning glTF lu directement, détection automatique du squelette homme/femme.
+
+### 🎨 Normal Maps (relief PBR)
+- **Chargement automatique** de la normal map : `normalTexture` glTF, slot normal FBX/Assimp, ou fichiers `normal_2k.png` / `*_normal.*` placés à côté du modèle.
+- **Rendu 100 % GPU** (base tangente calculée dans le shader) : relief + reflet spéculaire en vue 3D, et relief appliqué aussi dans le rendu UO et l'export `.vd`.
+- **Réglages** dans le panneau *Caméra (rendu UO)* : *Normal Map (relief)*, *Force relief* (0 à 2,5) et *Inv. Y* (normal maps au format DirectX).
+- **Gestionnaire de textures** : nouvelle colonne *Normal Map* (assigner / retirer / prévisualiser), et menu clic droit *Assigner une Normal Map...*. Le format `.char` passe en version 3 (rétrocompatible v1/v2).
+
+### 🧵 Tissu, Robes & Armures
+- **Zones de tissu ciblées** : 12 zones anatomiques (cuisses, jambes, pieds, dos, bras...) avec préréglages *Jupe seule*, *Cape/Dos*, *Tout*, *Aucun*, et heatmap des zones.
+- **Mode Jupe / Robe élastique** : la robe garde son volume autour du bassin et se déforme proprement autour des jambes au lieu de s'étirer.
+- **Souder (Weld)** les sommets proches avec une tolérance en mm (sur tout le mesh ou seulement les zones cochées), en tenant compte des normales pour ne pas coller la doublure intérieure à l'extérieur. Annulable.
+- **✂ Retirer la doublure intérieure** des meshes générés par IA (faces internes dupliquées qui déchirent la texture en animation).
+- **Collisions plus fiables** : les bras et les mains ne happent plus le tissu des cuisses, et les jambes ne traversent plus l'arrière de la robe sur les sauts / coups de pied (ex. `h_female_Victory`).
+- **Les accessoires ne modifient plus le mouvement du personnage** : la hauteur au sol est mesurée uniquement sur le corps, donc une robe longue avec squelette ne fait plus « sauter » le personnage en `walk`.
+
+### 🛡️ Anti-traversée corps (Auto)
+- Un vêtement ou une armure skinné qui est propre en T-pose **ne rentre plus dans le corps** en animation (dos sur `Victory`, cuisse arrière en `walk`...), sans Skin Wrap ni simulation de tissu.
+- Chaque sommet est lié en T-pose au triangle du corps le plus proche (même membre uniquement), puis maintenu à l'extérieur de la peau à chaque frame. Désactivable via la case *Anti-traversée corps (Auto)*.
+
+### 🔺 Subdivision
+- **Subdiviser / Subdiviser + Arrondir fonctionnent sur `H_Male` et `H_Female`** : toutes les parties visibles de la sélection sont subdivisées en un clic (le placeholder caché est ignoré).
+- Les bordures entre les parties du corps sont figées pendant l'arrondi : aucune fissure entre torse, bassin, jambes et bras.
+
+### 🧩 Imports & Correctifs divers
+- **Textures FBX** : les JPEG embarqués contenant une miniature EXIF ne sont plus tronqués (ex. modèles avec seulement l'œil texturé), et les textures Assimp sont prioritaires pour les références `*0`, `*1`...
+- **Rig Studio** : lit la normal map des GLB statiques, garde les poids et squelettes des créatures bipèdes (Ratman, Orc...), boutons *Poser en T-Pose Humaine* et *Figer la pose actuelle comme base*, correction du miroir des ailes.
+- **« Attacher à l'os »** propose à nouveau `Bip01 Head`, `CP_Grasp_L/R`... pour `H_Male` / `H_Female`.
+- Résolution et conservation des textures TGA des créatures UO dans les `.char`.
+
+---
+
+## 🌟 Nouveautés précédentes
 
 - **Gestion des frames par action & Copie depuis les fichiers MUL** :
   - Ajout d'une colonne *Frames* dédiée dans la matrice d'export `.vd`.
@@ -140,7 +180,10 @@ Le dépôt est entièrement autonome et peut être compilé en une seule command
 │   ├── VdExport.cs                # .vd animation exporter
 │   ├── VdRemapForm.cs             # Animation mapping & export dialog
 │   ├── AutoRigDialog.cs           # Auto-rigging & bone retargeting
-│   └── MixamoCharacterImport.cs   # Mixamo character & animation importer
+│   ├── GlbExporter.cs             # glTF 2.0 binary (.glb) exporter
+│   ├── GrannyModelFile.cs         # .char custom model format (v3)
+│   ├── ModelTexturesDialog.cs     # Texture & normal map manager
+│   └── MixamoCharacterImport.cs   # Mixamo / FBX / GLB character importer
 ├── screenshot/
 │   └── preview.png                # Plugin interface screenshot
 └── README.md
