@@ -7,67 +7,130 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Version de la release (ex: v1.0.0)'
+        description: 'Release version (e.g. v1.3.0)'
         required: false
-        default: 'v1.0.0'
+        default: 'v1.3.0'
 
 permissions:
   contents: write
 
 jobs:
   build:
-    name: Build & Package Plugin
+    name: Build & Package Plugin (UOFiddler 5 & 4)
     runs-on: windows-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup .NET
+      - name: Setup .NET 10 & 11
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
-      - name: Build Plugin (Release)
-        run: dotnet build UoFiddler.Plugin.Granny3D\UoFiddler.Plugin.Granny3D.csproj -c Release -o build_output/plugins/
-
-      - name: Prepare Release Package
+      - name: Download UOFiddler 5.0.0 Reference Assemblies
         shell: pwsh
         run: |
-          # Remove host UOFiddler libraries so they don't overwrite user's UoFiddler files
-          Remove-Item -Path "build_output/plugins/Ultima.*" -Force -ErrorAction SilentlyContinue
-          Remove-Item -Path "build_output/plugins/Controls.*" -Force -ErrorAction SilentlyContinue
+          Invoke-WebRequest -Uri "https://github.com/polserver/UOFiddler/releases/download/5.0.0/UOFiddler-5.0.0.zip" -OutFile "uof5.zip"
+          Expand-Archive -Path "uof5.zip" -DestinationPath "uof5_ref" -Force
+          Remove-Item "uof5.zip" -Force
+
+      - name: Build Plugin for UOFiddler 5.0 (.NET 11)
+        shell: pwsh
+        run: |
+          $uof5Dir = Join-Path (Get-Location).Path "uof5_ref\"
+          dotnet build UoFiddler.Plugin.Granny3D\UoFiddler.Plugin.Granny3D.csproj -c Release -p:TargetUOFiddler5=true "-p:UoFiddler5Dir=$uof5Dir" -o build_uof5/plugins/
+
+      - name: Build Plugin for UOFiddler 4.x (.NET 10)
+        run: dotnet build UoFiddler.Plugin.Granny3D\UoFiddler.Plugin.Granny3D.csproj -c Release -o build_uof4/plugins/
+
+      - name: Prepare Release Packages
+        shell: pwsh
+        run: |
+          # Remove host UOFiddler libraries so they never overwrite user's UOFiddler files
+          foreach ($dir in @("build_uof5/plugins", "build_uof4/plugins")) {
+            Remove-Item -Path "$dir/Ultima.*" -Force -ErrorAction SilentlyContinue
+            Remove-Item -Path "$dir/Controls.*" -Force -ErrorAction SilentlyContinue
+          }
 
           # Determine version name
-          $ver = "v1.0.0"
+          $ver = "v1.3.0"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $ver = $env:GITHUB_REF -replace "refs/tags/", ""
           } elseif ("${{ inputs.tag_name }}") {
             $ver = "${{ inputs.tag_name }}"
           }
-          $zipName = "UoFiddler.Plugin.Granny3D-$ver.zip"
 
-          # Compress everything in build_output/plugins
-          Compress-Archive -Path "build_output/plugins/*" -DestinationPath $zipName -Force
+          $zip5 = "UoFiddler.Plugin.Granny3D-$ver-UOFiddler5.zip"
+          $zip4 = "UoFiddler.Plugin.Granny3D-$ver-UOFiddler4.zip"
 
-          echo "ZIP_PATH=$zipName" >> $env:GITHUB_ENV
-          echo "ZIP_NAME=$zipName" >> $env:GITHUB_ENV
+          Compress-Archive -Path "build_uof5/plugins/*" -DestinationPath $zip5 -Force
+          Compress-Archive -Path "build_uof4/plugins/*" -DestinationPath $zip4 -Force
+
+          echo "ZIP5_PATH=$zip5" >> $env:GITHUB_ENV
+          echo "ZIP4_PATH=$zip4" >> $env:GITHUB_ENV
           echo "RELEASE_TAG=$ver" >> $env:GITHUB_ENV
 
-      - name: Upload Artifact
+      - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: UoFiddler.Plugin.Granny3D
-          path: ${{ env.ZIP_PATH }}
+          path: |
+            ${{ env.ZIP5_PATH }}
+            ${{ env.ZIP4_PATH }}
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         with:
           tag_name: ${{ env.RELEASE_TAG }}
-          files: ${{ env.ZIP_PATH }}
+          files: |
+            ${{ env.ZIP5_PATH }}
+            ${{ env.ZIP4_PATH }}
           name: Release ${{ env.RELEASE_TAG }}
-          generate_release_notes: true
+          body: |
+            ## What's New in ${{ env.RELEASE_TAG }}
+
+            ### UOFiddler 5.0 (.NET 11) Support
+            - Full compatibility with **[UOFiddler 5.0+](https://github.com/polserver/UOFiddler/releases)** (`.NET 11.0`, dependency-injected `UltimaClient`, `UoImage`/`Ultima.Gdi`, `HueStore`, `AnimationStore`, and `FrameEdit`).
+            - Dual build from the same source code: choose **`-UOFiddler5.zip`** for UOFiddler 5.0+ or **`-UOFiddler4.zip`** for legacy UOFiddler 4.x.
+
+            ### Full Multi-Language UI (English, French, German)
+            - 100% localized interface across the main viewport, menus, dialogs, tooltips, and status messages (**504 keys**).
+            - Switch live between **🇫🇷 Français**, **🇬🇧 English**, and **🇩🇪 Deutsch** from the toolbar (saved automatically).
+
+            ### Viewport, ViewCube & Layout Improvements
+            - **Default Front View**: selecting any character, equipment, or model in the tree now faces the camera (**Front**) instead of the back.
+            - **ViewCube depth fix**: fixed Z-depth orientation and face UVs so the ViewCube always displays the true front face (`DEVANT` / `DERR`) upright.
+            - **Colliders hidden on load**: auto-fitting colliders on model selection now runs silently without forcing the collider overlay visible.
+            - **Improved default layout**: left Models/Animations sidebar is **2x wider** (~540 px) and the **Animations UO 3D** panel is **2x taller** (~44% height), with reliable persistence in `Granny3D.ini`.
+
+            ---
+
+            ## Prerequisites & Downloads
+
+            ### For UOFiddler 5.0+ (Recommended)
+            1. **UOFiddler 5.0+**: Download the latest release from [polserver/UOFiddler Releases](https://github.com/polserver/UOFiddler/releases).
+            2. **.NET 11 Desktop Runtime (x64)**: Download and install from [Microsoft .NET 11 Download](https://dotnet.microsoft.com/en-us/download/dotnet/11.0) *(choose **.NET Desktop Runtime 11.0.x — Windows x64**)*.
+            3. **Plugin Archive**: Download **`UoFiddler.Plugin.Granny3D-${{ env.RELEASE_TAG }}-UOFiddler5.zip`** from the Assets below.
+
+            ### For Legacy UOFiddler 4.20–4.29
+            1. **UOFiddler 4.x**: [polserver/UOFiddler Releases](https://github.com/polserver/UOFiddler/releases).
+            2. **.NET 10 Desktop Runtime (x64)**: [Microsoft .NET 10 Download](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).
+            3. **Plugin Archive**: Download **`UoFiddler.Plugin.Granny3D-${{ env.RELEASE_TAG }}-UOFiddler4.zip`** from the Assets below.
+
+            ---
+
+            ## How to Install
+
+            1. Extract the downloaded ZIP directly into your UOFiddler **`plugins/`** folder (e.g. `UOFiddler-5.0.0\plugins\`).
+               - Make sure `UoFiddler.Plugin.Granny3D.dll`, `Languages/` (`en.json`, `fr.json`, `de.json`), `OpenTK.*.dll`, `AssimpNet.dll`, `assimp.dll`, and `glfw3.dll` are inside `plugins/`.
+            2. Launch **UOFiddler**.
+            3. Open **`Plugins` → `Manage`** and check **Granny 3D Viewer**.
+            4. Restart UOFiddler if prompted — the **`3D Viewer (.grn)`** tab will appear automatically.
+            5. *(Optional)* Switch the plugin language to **English**, **Français**, or **Deutsch** in the top bar.
+          generate_release_notes: false
           draft: false
           prerelease: false
-

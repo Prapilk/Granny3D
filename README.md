@@ -2,7 +2,7 @@
 
 ![Granny 3D Viewer Preview](screenshot/preview.png)
 
-An advanced, high-performance 3D Granny (`.grn` / UO 3D), Mixamo, and mesh inspection plugin for **[UOFiddler](https://github.com/Asylum-UO/UoFiddler)** (.NET 10). 
+An advanced, high-performance 3D Granny (`.grn` / UO 3D), Mixamo, and mesh inspection plugin for **[UOFiddler 5.0+](https://github.com/polserver/UOFiddler)** (.NET 11) and legacy UOFiddler 4.x (.NET 10).
 
 Designed for Ultima Online shard creators, artists, and modders to inspect, assemble, rig, animate, and export 3D characters, monsters, and equipment directly into classic Ultima Online 2D animations (`.vd` / `anim.mul` / uop).
 
@@ -63,6 +63,24 @@ Designed for Ultima Online shard creators, artists, and modders to inspect, asse
 
 ---
 
+## 🆕 What's New in v1.3.0
+
+### 🚀 UOFiddler 5.0 (.NET 11) Compatibility
+- **Full support for [UOFiddler 5.0+](https://github.com/polserver/UOFiddler/releases)** targeting `.NET 11.0-windows`, migrated to the new dependency-injected `UltimaClient`, `UoImage` / `Ultima.Gdi`, `HueStore`, `AnimationStore`, and `FrameEdit` APIs.
+- **Dual release packages**: a single codebase builds both **`UOFiddler5`** (.NET 11, recommended) and **`UOFiddler4`** (.NET 10, legacy).
+
+### 🌍 Complete Multi-Language UI (English, French, German)
+- **100% localized interface** (504 translation keys) covering the main viewport, menus, dialogs (`ModelTexturesDialog`, `FullSetImportDialog`, `VdRemapForm`, `AutoRigDialog`), tooltips, and status messages.
+- Live language switching between **🇫🇷 Français**, **🇬🇧 English**, and **🇩🇪 Deutsch** directly from the toolbar (automatically saved).
+
+### 🎥 Viewport, ViewCube & Default Layout
+- **Front View by default**: selecting a character, equipment piece, or custom mesh in the Models tree now frames it from the **Front** instead of the back.
+- **ViewCube fix**: corrected Z-depth sign and face UVs so the ViewCube always displays the true front face (`DEVANT` / `DERR`) upright.
+- **Colliders hidden on model load**: automatic collider fitting now runs silently in the background without enabling the collider overlay on selection.
+- **Improved default workspace layout**: the left Models/Animations sidebar is **2x wider** (~540 px) and the **Animations UO 3D** panel is **2x taller** (~44% column height), with reliable splitter persistence in `Granny3D.ini`.
+
+---
+
 ## 🆕 Nouveautés v1.2.0
 
 ### 📦 Export & Import GLB (glTF 2.0)
@@ -117,55 +135,71 @@ Designed for Ultima Online shard creators, artists, and modders to inspect, asse
 
 ---
 
-## 🚀 Installation & Utilisation
+## 🚀 Installation & Requirements
 
-### Option A : Installation Rapide pour les Joueurs (Recommandé) 🛡️
+### 1. What You Need to Download
 
-Les versions officielles sont **compilées automatiquement par GitHub Actions** directement depuis le code source public : vous avez ainsi la certitude d'obtenir des fichiers 100% sains, vérifiables et sans risque de virus.
+#### Option 1 — UOFiddler 5.0+ (Recommended)
+1. **UOFiddler 5.0+**: Download the latest release from **[polserver/UOFiddler Releases](https://github.com/polserver/UOFiddler/releases)** (e.g. `UOFiddler-5.0.0.zip`) and extract it.
+2. **.NET 11 Desktop Runtime (x64)**: Required to run UOFiddler 5.0+ and the plugin. Download from **[Microsoft .NET 11 Download](https://dotnet.microsoft.com/en-us/download/dotnet/11.0)** *(select **.NET Desktop Runtime 11.0.x — Windows x64**)*.
+3. **Granny 3D Viewer Plugin**: Download **`UoFiddler.Plugin.Granny3D-vX.X.X-UOFiddler5.zip`** from **[GitHub Releases](https://github.com/Prapilk/Granny3D/releases)**.
 
-1. Rendez-vous sur la page des **[Releases GitHub](https://github.com/Prapilk/Granny3D/releases)**.
-2. Téléchargez la dernière archive : `UoFiddler.Plugin.Granny3D-vX.X.X.zip`.
-3. Décompressez le contenu de l'archive directement dans le dossier `plugins/` de votre installation d'**UOFiddler**.
-   > *Note : Tous les fichiers nécessaires (`UoFiddler.Plugin.Granny3D.dll`, `Languages/`, `runtimes/`, `assimp.dll`, `glfw3.dll`, OpenTK) sont inclus dans le zip.*
-4. Lancez **UOFiddler**, allez dans le menu :
-   ```
-   Plugins ➔ Gérer les plugins (Manage Plugins)
-   ```
-5. Cochez **Granny 3D Viewer**. L'onglet **"3D Viewer (.grn)"** apparaîtra instantanément !
+#### Option 2 — Legacy UOFiddler 4.20–4.29
+1. **UOFiddler 4.x**: Download from **[polserver/UOFiddler Releases](https://github.com/polserver/UOFiddler/releases)**.
+2. **.NET 10 Desktop Runtime (x64)**: Download from **[Microsoft .NET 10 Download](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)** *(select **.NET Desktop Runtime 10.0.x — Windows x64**)*.
+3. **Granny 3D Viewer Plugin**: Download **`UoFiddler.Plugin.Granny3D-vX.X.X-UOFiddler4.zip`** from **[GitHub Releases](https://github.com/Prapilk/Granny3D/releases)**.
 
 ---
 
-### Option B : Compilation depuis les sources (Pour les Développeurs) 🛠️
+### 2. Quick Install (Pre-Built Release — Recommended) 🛡️
 
-Le dépôt est entièrement autonome et peut être compilé en une seule commande ou directement dans Visual Studio :
+Official releases are **automatically built by GitHub Actions** directly from this public repository so every archive is clean and verifiable.
 
-1. **Cloner le dépôt** :
+1. Extract the downloaded plugin ZIP directly into your UOFiddler **`plugins/`** folder (e.g. `UOFiddler-5.0.0\plugins\`).
+   > *All required files (`UoFiddler.Plugin.Granny3D.dll`, `Languages/` with `en.json` / `fr.json` / `de.json`, `OpenTK.*.dll`, `AssimpNet.dll`, `assimp.dll`, `glfw3.dll`) are included in the ZIP.*
+2. Launch **UOFiddler**.
+3. Go to:
+   ```
+   Plugins ➔ Manage
+   ```
+4. Check **Granny 3D Viewer** (restart UOFiddler if prompted). The **`3D Viewer (.grn)`** tab will appear!
+5. *(Optional)* Select your preferred language (**English**, **Français**, or **Deutsch**) in the plugin toolbar.
+
+---
+
+### 3. Build from Source (For Developers) 🛠️
+
+1. **Install the SDK**:
+   - [.NET 11 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/11.0) for UOFiddler 5.0+
+   - [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) for UOFiddler 4.x
+2. **Clone the repository**:
    ```bash
    git clone https://github.com/Prapilk/Granny3D.git
    cd Granny3D
    ```
-2. **Compiler le projet** :
-   * **En ligne de commande** :
+3. **Build**:
+   - **For UOFiddler 5.0+ (.NET 11)** *(point `UoFiddler5Dir` to your extracted UOFiddler 5 folder)*:
      ```bash
-     dotnet build UoFiddler.Plugin.Granny3D.sln -c Release
+     dotnet build UoFiddler.Plugin.Granny3D/UoFiddler.Plugin.Granny3D.csproj -c Release -p:TargetUOFiddler5=true -p:UoFiddler5Dir="C:\Path\To\UOFiddler-5.0.0\"
      ```
-   * **Dans Visual Studio** :
-     Ouvrez `UoFiddler.Plugin.Granny3D.sln` et lancez **Générer la solution** en configuration `Release`.
-3. Récupérez les fichiers compilés dans `UoFiddler.Plugin.Granny3D/bin/Release/` (ou directement dans votre dossier UoFiddler si le projet est placé à côté) et copiez-les dans le dossier `plugins/` d'UOFiddler.
+   - **For UOFiddler 4.x (.NET 10)**:
+     ```bash
+     dotnet build UoFiddler.Plugin.Granny3D/UoFiddler.Plugin.Granny3D.csproj -c Release
+     ```
 
 ---
 
-## 🔒 Sécurité et Transparence
-- **Zéro binaire tiers opaque dans le code source** : Seul le code source C# et les traductions sont versionnés.
-- **Compilation automatisée et publique (CI/CD)** : Les releases sont générées sur les serveurs sécurisés de GitHub à chaque nouvelle version. L'historique et les logs de compilation de chaque release sont publics et consultables dans l'onglet **Actions**.
+## 🔒 Security & Transparency
+- **Zero opaque third-party binaries in source control**: only C# source code and JSON language files are committed.
+- **Public automated CI/CD builds**: every release is compiled on GitHub Actions runners directly from the tagged commit; full build logs are publicly visible under the **Actions** tab.
 
 ---
 
-## 🛠️ Requirements
+## 🛠️ System Requirements
 
 - **Operating System**: Windows 10 / 11 (x64)
-- **Host Application**: [UOFiddler](https://github.com/Asylum-UO/UoFiddler) (.NET 10.0 Windows)
-- **Runtime**: [.NET 10.0 Desktop Runtime](https://dotnet.microsoft.com/)
+- **Host Application**: [UOFiddler 5.0+](https://github.com/polserver/UOFiddler/releases) (.NET 11) or UOFiddler 4.20–4.29 (.NET 10)
+- **Runtime**: [.NET 11.0 Desktop Runtime (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/11.0) *(or .NET 10.0 for UOFiddler 4.x)*
 - **Graphics**: OpenGL 3.3+ compatible GPU
 
 ---
