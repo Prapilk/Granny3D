@@ -40,7 +40,10 @@ jobs:
       - name: Build Plugin for UOFiddler 5.0 (.NET 11)
         shell: pwsh
         run: |
-          $uof5Dir = Join-Path (Get-Location).Path "uof5_ref\"
+          $uof5Dll = Get-ChildItem -Path "uof5_ref" -Filter "Ultima.dll" -Recurse | Select-Object -First 1
+          if (-not $uof5Dll) { throw "Ultima.dll not found in uof5_ref" }
+          $uof5Dir = ($uof5Dll.DirectoryName -replace '\\', '/') + "/"
+          Write-Host "Using UoFiddler5Dir=$uof5Dir"
           dotnet build UoFiddler.Plugin.Granny3D\UoFiddler.Plugin.Granny3D.csproj -c Release -p:TargetUOFiddler5=true "-p:UoFiddler5Dir=$uof5Dir" -o build_uof5/plugins/
 
       - name: Build Plugin for UOFiddler 4.x (.NET 10)
