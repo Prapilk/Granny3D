@@ -356,20 +356,20 @@ namespace UoFiddler.Plugin.Granny3D
         }
 
         // ---- Standard orthographic-style views (3ds Max-style presets) ----
-        // The character faces +Y (its "front"), so the Front camera sits at +Y.
+        // UO Granny characters face -Y (its "front"), so the Front camera sits at -Y (Yaw=0).
         public void SetViewDegrees(float yawDeg, float pitchDeg)
         {
             Yaw = MathHelper.DegreesToRadians(yawDeg);
             Pitch = MathHelper.Clamp(MathHelper.DegreesToRadians(pitchDeg),
                 -MathHelper.PiOver2 + 0.01f, MathHelper.PiOver2 - 0.01f);
         }
-        public void ViewFront()  { SetViewDegrees(180f, 0f); }
-        public void ViewBack()   { SetViewDegrees(0f, 0f); }
+        public void ViewFront()  { SetViewDegrees(0f, 0f); }
+        public void ViewBack()   { SetViewDegrees(180f, 0f); }
         public void ViewLeft()   { SetViewDegrees(-90f, 0f); }
         public void ViewRight()  { SetViewDegrees(90f, 0f); }
-        public void ViewTop()    { SetViewDegrees(180f, 89.5f); }
-        public void ViewBottom() { SetViewDegrees(180f, -89.5f); }
-        public void ViewIso()    { SetViewDegrees(135f, 35f); }
+        public void ViewTop()    { SetViewDegrees(0f, 89.5f); }
+        public void ViewBottom() { SetViewDegrees(0f, -89.5f); }
+        public void ViewIso()    { SetViewDegrees(45f, 35f); }
 
         public Vector3 EyePosition()
         {
@@ -411,8 +411,11 @@ namespace UoFiddler.Plugin.Granny3D
             }
         }
 
+        private const int CurrentLayoutVersion = 3;
+
         public static void LoadSettings()
         {
+            int loadedLayoutVersion = 0;
             try
             {
                 string file = SettingsFilePath;
@@ -432,6 +435,10 @@ namespace UoFiddler.Plugin.Granny3D
                             string path = trim.Substring(9).Trim();
                             if (!string.IsNullOrEmpty(path) && Directory.Exists(path))
                                 BasePath = path;
+                        }
+                        else if (trim.StartsWith("LayoutVersion=", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (int.TryParse(trim.Substring(14).Trim(), out int v)) loadedLayoutVersion = v;
                         }
                         else if (trim.StartsWith("MainSplit=", StringComparison.OrdinalIgnoreCase))
                         {
@@ -456,19 +463,14 @@ namespace UoFiddler.Plugin.Granny3D
             }
             catch { }
 
-            // Double the left column width if it was the old default (< 550)
-            if (LayoutMainSplit > 0 && LayoutMainSplit < 550)
-                LayoutMainSplit = Math.Max(LayoutMainSplit * 2, 728);
-            else if (LayoutMainSplit <= 0)
-                LayoutMainSplit = 728;
-
-            // Ensure Animations treeview has plenty of height (not squeezed by pnlModels)
-            if (LayoutLeftSplit > 450 || LayoutLeftSplit < 180)
-                LayoutLeftSplit = 320;
-
-            // Ensure animSplit gives generous height to the Animations tree
-            if (LayoutAnimSplit < 360)
-                LayoutAnimSplit = 420;
+            // Reset legacy/clobbered splitter positions once so the new wider left column (2x)
+            // and taller Animations panel (2x) take effect cleanly on first open.
+            if (loadedLayoutVersion < CurrentLayoutVersion)
+            {
+                LayoutMainSplit = -1;
+                LayoutLeftSplit = -1;
+                LayoutAnimSplit = -1;
+            }
 
             if (!Directory.Exists(BasePath))
             {
@@ -493,6 +495,7 @@ namespace UoFiddler.Plugin.Granny3D
                 {
                     "BasePath=" + BasePath,
                     "Language=" + Localization.CurrentLanguage,
+                    "LayoutVersion=" + CurrentLayoutVersion,
                     "MainSplit=" + LayoutMainSplit,
                     "LeftSplit=" + LayoutLeftSplit,
                     "AnimSplit=" + LayoutAnimSplit
@@ -1361,7 +1364,7 @@ namespace UoFiddler.Plugin.Granny3D
                 ExportVdDialog(BuildAccessoryCutoutFilter(), "Cutout Accessoire (découpé par le corps)");
             };
 
-            var lblMount = new Label { Text = "Monture :", Location = new Point(8, 262), AutoSize = true, ForeColor = Color.Gainsboro };
+            var lblMount = Localization.Bind(new Label { Location = new Point(8, 262), AutoSize = true, ForeColor = Color.Gainsboro }, "lbl_mount", "Monture :");
             cmbMount = new ComboBox { Location = new Point(8, 280), Width = 228, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(50, 50, 54), ForeColor = Color.Gainsboro };
             cmbMount.Items.Add("(aucune)");
             try { foreach (var m in GatherMountModels()) cmbMount.Items.Add(Path.GetFileName(m)); } catch { }
@@ -1376,7 +1379,7 @@ namespace UoFiddler.Plugin.Granny3D
                 LoadMount(models[mi]);
             };
 
-            var lblMountPos = new Label { Text = "Offset X/Y/Z + echelle :", Location = new Point(8, 306), AutoSize = true, ForeColor = Color.Gainsboro };
+            var lblMountPos = Localization.Bind(new Label { Location = new Point(8, 306), AutoSize = true, ForeColor = Color.Gainsboro }, "lbl_mount_offset", "Offset X/Y/Z + échelle :");
             nudMountOffX = new NumericUpDown { Location = new Point(8, 326), Width = 54, Minimum = -500, Maximum = 500, DecimalPlaces = 2, Increment = 0.5m, BackColor = Color.FromArgb(50, 50, 54), ForeColor = Color.Gainsboro };
             nudMountOffY = new NumericUpDown { Location = new Point(66, 326), Width = 54, Minimum = -500, Maximum = 500, DecimalPlaces = 2, Increment = 0.5m, BackColor = Color.FromArgb(50, 50, 54), ForeColor = Color.Gainsboro };
             nudMountOffZ = new NumericUpDown { Location = new Point(124, 326), Width = 54, Minimum = -500, Maximum = 500, DecimalPlaces = 2, Increment = 0.5m, BackColor = Color.FromArgb(50, 50, 54), ForeColor = Color.Gainsboro };
@@ -1488,10 +1491,11 @@ namespace UoFiddler.Plugin.Granny3D
             };
             cmbLanguage.Items.Add("🇫🇷 Français");
             cmbLanguage.Items.Add("🇬🇧 English");
-            cmbLanguage.SelectedIndex = string.Equals(Localization.CurrentLanguage, "en", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+            cmbLanguage.Items.Add("🇩🇪 Deutsch");
+            cmbLanguage.SelectedIndex = Localization.CurrentLanguage.ToLowerInvariant() switch { "en" => 1, "de" => 2, _ => 0 };
             cmbLanguage.SelectedIndexChanged += (s, e) =>
             {
-                string chosen = cmbLanguage.SelectedIndex == 1 ? "en" : "fr";
+                string chosen = cmbLanguage.SelectedIndex switch { 1 => "en", 2 => "de", _ => "fr" };
                 if (!string.Equals(Localization.CurrentLanguage, chosen, StringComparison.OrdinalIgnoreCase))
                 {
                     Localization.SetLanguage(chosen);
@@ -1509,7 +1513,7 @@ namespace UoFiddler.Plugin.Granny3D
                 Padding = new Padding(6)
             };
 
-            var lblHueLabel = new Label { Text = "Teinte :", Location = new Point(8, 22), AutoSize = true, ForeColor = Color.Gainsboro };
+            var lblHueLabel = Localization.Bind(new Label { Location = new Point(8, 22), AutoSize = true, ForeColor = Color.Gainsboro }, "lbl_hue", "Teinte :");
 
             nudHue = new NumericUpDown
             {
@@ -1597,7 +1601,7 @@ namespace UoFiddler.Plugin.Granny3D
                 AutoEllipsis = true
             };
 
-            var lblTargetLabel = new Label { Text = "Cible :", Location = new Point(8, 76), AutoSize = true, ForeColor = Color.Gainsboro };
+            var lblTargetLabel = Localization.Bind(new Label { Location = new Point(8, 76), AutoSize = true, ForeColor = Color.Gainsboro }, "lbl_target", "Cible :");
 
             cmbHueTarget = new ComboBox
             {
@@ -1686,7 +1690,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             lblEquipTarget = new Label { Text = "Cible : (sélectionnez un mesh dans « Meshes affichés »)", Location = new Point(8, 17), Width = 415, Height = 17, ForeColor = Color.Gainsboro };
 
-            grpEquip.Controls.Add(new Label { Text = "Miroir :", Location = new Point(8, 40), Width = 48, ForeColor = Color.Gainsboro });
+            grpEquip.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 40), Width = 48, ForeColor = Color.Gainsboro }, "lbl_mirror", "Miroir :"));
             cbMirrorX = new CheckBox { Text = "X", Location = new Point(58, 38), Width = 38, ForeColor = Color.Gainsboro };
             cbMirrorY = new CheckBox { Text = "Y", Location = new Point(98, 38), Width = 38, ForeColor = Color.Gainsboro };
             cbMirrorZ = new CheckBox { Text = "Z", Location = new Point(138, 38), Width = 38, ForeColor = Color.Gainsboro };
@@ -1696,7 +1700,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             cbMirrorArms = new CheckBox
             {
-                Text = "Miroir sagittal D/G (Gants/Bras)",
+                Text = Localization.Tr("chk_mirror_arms", "Miroir sagittal D/G (Gants/Bras)"),
                 Location = new Point(186, 38),
                 Width = 236,
                 ForeColor = Color.LightSkyBlue,
@@ -1705,8 +1709,8 @@ namespace UoFiddler.Plugin.Granny3D
             cbMirrorArms.CheckedChanged += (s, e) => ApplyEquipControls();
             grpEquip.Controls.Add(cbMirrorArms);
 
-            grpEquip.Controls.Add(new Label { Text = "Rotation (°)", Location = new Point(8, 63), Width = 90, ForeColor = Color.Gainsboro });
-            grpEquip.Controls.Add(new Label { Text = "Décalage", Location = new Point(240, 63), Width = 90, ForeColor = Color.Gainsboro });
+            grpEquip.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 63), Width = 90, ForeColor = Color.Gainsboro }, "lbl_cam_rot", "Rotation (°)"));
+            grpEquip.Controls.Add(Localization.Bind(new Label { Location = new Point(240, 63), Width = 90, ForeColor = Color.Gainsboro }, "lbl_offset", "Décalage"));
 
             nudRotX = MakeNud(30, 81, -360, 360, 5, 1);
             nudRotY = MakeNud(30, 104, -360, 360, 5, 1);
@@ -1729,14 +1733,14 @@ namespace UoFiddler.Plugin.Granny3D
             grpEquip.Controls.Add(new Label { Text = "Z", Location = new Point(242, 130), Width = 18, ForeColor = Color.Gainsboro });
 
             // Uniform scale + Thickness on the same row (compact!)
-            grpEquip.Controls.Add(new Label { Text = "Échelle (glob.)", Location = new Point(8, 155), Width = 86, ForeColor = Color.Gainsboro });
+            grpEquip.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 155), Width = 86, ForeColor = Color.Gainsboro }, "lbl_scale_glob", "Échelle (glob.)"));
             nudScale = MakeNud(96, 152, 0.00001m, 100m, 0.01m, 5, 88);
 
-            grpEquip.Controls.Add(new Label { Text = "Épaisseur :", Location = new Point(204, 155), Width = 68, ForeColor = Color.Gainsboro });
+            grpEquip.Controls.Add(Localization.Bind(new Label { Location = new Point(204, 155), Width = 68, ForeColor = Color.Gainsboro }, "lbl_thickness", "Épaisseur :"));
             nudThickness = MakeNud(274, 152, -1m, 5m, 0.002m, 3, 76);
-            grpEquip.Controls.Add(new Label { Text = "0=auc.", Location = new Point(354, 155), Width = 54, ForeColor = Color.Gray });
+            grpEquip.Controls.Add(Localization.Bind(new Label { Location = new Point(354, 155), Width = 54, ForeColor = Color.Gray }, "lbl_zero_none", "0=auc."));
 
-            grpEquip.Controls.Add(new Label { Text = "Échelle :", Location = new Point(8, 180), Width = 55, ForeColor = Color.Gainsboro });
+            grpEquip.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 180), Width = 55, ForeColor = Color.Gainsboro }, "lbl_scale", "Échelle :"));
             nudScaleX = MakeNud(80, 177, 0.001m, 100m, 0.01m, 3, 68);
             nudScaleY = MakeNud(168, 177, 0.001m, 100m, 0.01m, 3, 68);
             nudScaleZ = MakeNud(256, 177, 0.001m, 100m, 0.01m, 3, 68);
@@ -1745,27 +1749,27 @@ namespace UoFiddler.Plugin.Granny3D
             grpEquip.Controls.Add(new Label { Text = "Z", Location = new Point(242, 180), Width = 14, ForeColor = Color.Gray });
 
             // ---- Outils rapides & Affichage Debug ----
-            btnEquipReset = new Button { Text = "↺ Réinitialiser", Location = new Point(8, 203), Width = 108, Height = 23, BackColor = Color.FromArgb(60, 60, 62), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
+            btnEquipReset = Localization.Bind(new Button { Location = new Point(8, 203), Width = 108, Height = 23, BackColor = Color.FromArgb(60, 60, 62), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat }, "btn_reset_icon", "↺ Réinitialiser");
             btnEquipReset.Click += (s, e) => ResetEquipControls();
             grpEquip.Controls.Add(btnEquipReset);
 
-            btnDuplicateMirror = new Button { Text = "Dupliquer miroir (D ↔ G)", Location = new Point(122, 203), Width = 186, Height = 23, BackColor = Color.FromArgb(50, 75, 100), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
+            btnDuplicateMirror = Localization.Bind(new Button { Location = new Point(122, 203), Width = 186, Height = 23, BackColor = Color.FromArgb(50, 75, 100), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat }, "btn_duplicate_mirror", "Dupliquer miroir (D ↔ G)");
             btnDuplicateMirror.Click += (s, e) => DuplicateMirrorSelectedMesh();
             grpEquip.Controls.Add(btnDuplicateMirror);
 
-            chkShowBones = new CheckBox { Text = "🦴 Squelette", Location = new Point(316, 205), Width = 106, ForeColor = Color.Gold };
+            chkShowBones = Localization.Bind(new CheckBox { Location = new Point(316, 205), Width = 106, ForeColor = Color.Gold }, "chk_skeleton", "🦴 Squelette");
             chkShowBones.CheckedChanged += (s, e) => { _showBones = chkShowBones.Checked; if (glControl != null && glControl.IsHandleCreated) glControl.Invalidate(); };
             grpEquip.Controls.Add(chkShowBones);
 
-            btnSubdiv = new Button { Text = "Subdiviser (1 → 4)", Location = new Point(8, 229), Width = 146, Height = 23, BackColor = Color.FromArgb(60, 70, 60), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
+            btnSubdiv = Localization.Bind(new Button { Location = new Point(8, 229), Width = 146, Height = 23, BackColor = Color.FromArgb(60, 70, 60), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat }, "btn_subdiv", "Subdiviser (1 → 4)");
             btnSubdiv.Click += (s, e) => SubdivideSelectedMesh(false);
             grpEquip.Controls.Add(btnSubdiv);
 
-            var btnSubdivSmooth = new Button { Text = "Subdiviser + Arrondir", Location = new Point(160, 229), Width = 148, Height = 23, BackColor = Color.FromArgb(65, 75, 65), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
+            var btnSubdivSmooth = Localization.Bind(new Button { Location = new Point(160, 229), Width = 148, Height = 23, BackColor = Color.FromArgb(65, 75, 65), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat }, "btn_subdiv_smooth", "Subdiviser + Arrondir");
             btnSubdivSmooth.Click += (s, e) => SubdivideSelectedMesh(true);
             grpEquip.Controls.Add(btnSubdivSmooth);
 
-            chkShowColliders = new CheckBox { Text = "👁 Colliders", Location = new Point(316, 231), Width = 106, ForeColor = Color.LightGreen };
+            chkShowColliders = Localization.Bind(new CheckBox { Location = new Point(316, 231), Width = 106, ForeColor = Color.LightGreen }, "chk_colliders", "👁 Colliders");
             chkShowColliders.CheckedChanged += (s, e) =>
             {
                 _showColliders = chkShowColliders.Checked;
@@ -1775,43 +1779,42 @@ namespace UoFiddler.Plugin.Granny3D
             };
             grpEquip.Controls.Add(chkShowColliders);
 
-            grpEquip.Controls.Add(new Label { Text = "Rôle cutout :", Location = new Point(8, 258), Width = 86, ForeColor = Color.Gainsboro });
+            grpEquip.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 258), Width = 86, ForeColor = Color.Gainsboro }, "lbl_cutout_role", "Rôle cutout :"));
             cmbCutoutRole = new ComboBox { Location = new Point(98, 255), Width = 324, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(50, 50, 54), ForeColor = Color.Gainsboro };
             cmbCutoutRole.Items.AddRange(new object[] { "Body (corps visible)", "Accessory (découpe le corps)", "Mount (monture / occluder)" });
             cmbCutoutRole.SelectedIndexChanged += CmbCutoutRole_SelectedIndexChanged;
             grpEquip.Controls.Add(cmbCutoutRole);
 
             // ---- Panneau dédié : Tissu ciblé par zones & Mode Jupe/Robe (entièrement visible au-dessus d'Infos Modèle !) ----
-            _grpClothZones = new GroupBox
+            _grpClothZones = Localization.Bind(new GroupBox
             {
-                Text = "🧵 Tissu, Robes & Zones Ciblées",
                 Location = new Point(8, 282),
                 Width = 416,
                 Height = 208,
                 ForeColor = Color.Cyan,
                 BackColor = Color.FromArgb(38, 38, 42)
-            };
+            }, "grp_cloth_zones_panel", "🧵 Tissu, Robes & Zones Ciblées");
 
             // Ligne 1 : Modes principaux (aucun chevauchement)
-            chkCloth = new CheckBox { Text = "Tissu (simulation)", Location = new Point(10, 17), Width = 132, ForeColor = Color.White, Font = new Font("Segoe UI", 8.25f, FontStyle.Bold) };
+            chkCloth = Localization.Bind(new CheckBox { Location = new Point(10, 17), Width = 132, ForeColor = Color.White, Font = new Font("Segoe UI", 8.25f, FontStyle.Bold) }, "chk_cloth_sim", "Tissu (simulation)");
             chkCloth.CheckedChanged += (s, e) => { if (!_suppressEquip) SetClothSelected(chkCloth.Checked); };
             _grpClothZones.Controls.Add(chkCloth);
 
-            chkRigidArmor = new CheckBox { Text = "Armure rigide", Location = new Point(146, 17), Width = 114, ForeColor = Color.LightCoral };
+            chkRigidArmor = Localization.Bind(new CheckBox { Location = new Point(146, 17), Width = 114, ForeColor = Color.LightCoral }, "chk_rigid_armor", "Armure rigide");
             chkRigidArmor.CheckedChanged += (s, e) => { if (!_suppressEquip) SetRigidArmorSelected(chkRigidArmor.Checked); };
             _grpClothZones.Controls.Add(chkRigidArmor);
 
-            chkClothHeatmap = new CheckBox { Text = "🎨 Zones Tissu", Location = new Point(268, 17), Width = 138, ForeColor = Color.Cyan };
+            chkClothHeatmap = Localization.Bind(new CheckBox { Location = new Point(268, 17), Width = 138, ForeColor = Color.Cyan }, "chk_cloth_zones", "🎨 Zones Tissu");
             chkClothHeatmap.CheckedChanged += (s, e) => { _showClothHeatmap = chkClothHeatmap.Checked; if (glControl != null && glControl.IsHandleCreated) glControl.Invalidate(); };
             _grpClothZones.Controls.Add(chkClothHeatmap);
 
             // Ligne 2 : Paramètres physiques & bake
-            _grpClothZones.Controls.Add(new Label { Text = "Grav.", Location = new Point(10, 42), Width = 36, ForeColor = Color.Silver });
+            _grpClothZones.Controls.Add(Localization.Bind(new Label { Location = new Point(10, 42), Width = 36, ForeColor = Color.Silver }, "lbl_cloth_grav", "Grav."));
             nudClothGrav = MakeNud(46, 39, 0m, 30m, 0.5m, 2, 50);
             nudClothGrav.Value = 9.8m;
             _grpClothZones.Controls.Add(nudClothGrav);
 
-            _grpClothZones.Controls.Add(new Label { Text = "Marge cm", Location = new Point(102, 42), Width = 58, ForeColor = Color.Silver });
+            _grpClothZones.Controls.Add(Localization.Bind(new Label { Location = new Point(102, 42), Width = 58, ForeColor = Color.Silver }, "lbl_cloth_margin_cm", "Marge cm"));
             nudClothClearance = new NumericUpDown
             {
                 Location = new Point(162, 39), Width = 48,
@@ -1833,7 +1836,7 @@ namespace UoFiddler.Plugin.Granny3D
             nudBakeFps.Value = 30m;
             _grpClothZones.Controls.Add(nudBakeFps);
 
-            _grpClothZones.Controls.Add(new Label { Text = "Fondu%", Location = new Point(302, 42), Width = 50, ForeColor = Color.Silver });
+            _grpClothZones.Controls.Add(Localization.Bind(new Label { Location = new Point(302, 42), Width = 50, ForeColor = Color.Silver }, "lbl_cloth_blend", "Fondu%"));
             nudLoopBlend = new NumericUpDown
             {
                 Location = new Point(354, 39), Width = 50,
@@ -1845,54 +1848,53 @@ namespace UoFiddler.Plugin.Granny3D
             _grpClothZones.Controls.Add(nudLoopBlend);
 
             // Ligne 3 : Raccourcis de zones (presets en 1 clic)
-            _grpClothZones.Controls.Add(new Label { Text = "Zones :", Location = new Point(10, 68), Width = 50, ForeColor = Color.LightSkyBlue, Font = new Font("Segoe UI", 8f, FontStyle.Bold) });
+            _grpClothZones.Controls.Add(Localization.Bind(new Label { Location = new Point(10, 68), Width = 50, ForeColor = Color.LightSkyBlue, Font = new Font("Segoe UI", 8f, FontStyle.Bold) }, "lbl_cloth_zones", "Zones :"));
 
-            btnZonesSkirt = new Button { Text = "👗 Jupe seule", Location = new Point(62, 64), Width = 98, Height = 22, BackColor = Color.FromArgb(55, 85, 115), ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 7.75f, FontStyle.Bold) };
+            btnZonesSkirt = Localization.Bind(new Button { Location = new Point(62, 64), Width = 98, Height = 22, BackColor = Color.FromArgb(55, 85, 115), ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 7.75f, FontStyle.Bold) }, "btn_zones_skirt", "👗 Jupe seule");
             btnZonesSkirt.Click += (s, e) => ApplyClothZonePreset(ClothZoneFlags.SkirtPreset);
             _grpClothZones.Controls.Add(btnZonesSkirt);
 
-            btnZonesCape = new Button { Text = "🧥 Cape/Dos", Location = new Point(164, 64), Width = 94, Height = 22, BackColor = Color.FromArgb(65, 70, 95), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 7.75f) };
+            btnZonesCape = Localization.Bind(new Button { Location = new Point(164, 64), Width = 94, Height = 22, BackColor = Color.FromArgb(65, 70, 95), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 7.75f) }, "btn_zones_cape", "🧥 Cape/Dos");
             btnZonesCape.Click += (s, e) => ApplyClothZonePreset(ClothZoneFlags.CapePreset);
             _grpClothZones.Controls.Add(btnZonesCape);
 
-            btnZonesAll = new Button { Text = "Tout", Location = new Point(262, 64), Width = 68, Height = 22, BackColor = Color.FromArgb(55, 65, 65), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 7.75f) };
+            btnZonesAll = Localization.Bind(new Button { Location = new Point(262, 64), Width = 68, Height = 22, BackColor = Color.FromArgb(55, 65, 65), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 7.75f) }, "btn_zones_all", "Tout");
             btnZonesAll.Click += (s, e) => ApplyClothZonePreset(ClothZoneFlags.All);
             _grpClothZones.Controls.Add(btnZonesAll);
 
-            btnZonesNone = new Button { Text = "Aucun", Location = new Point(334, 64), Width = 70, Height = 22, BackColor = Color.FromArgb(70, 55, 55), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 7.75f) };
+            btnZonesNone = Localization.Bind(new Button { Location = new Point(334, 64), Width = 70, Height = 22, BackColor = Color.FromArgb(70, 55, 55), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 7.75f) }, "btn_zones_none", "Aucun");
             btnZonesNone.Click += (s, e) => ApplyClothZonePreset(ClothZoneFlags.None);
             _grpClothZones.Controls.Add(btnZonesNone);
 
             // Grille 4 x 3 des 12 zones anatomiques (compacte et lisible)
             _clothZoneCheckBoxes.Clear();
-            var zoneGrid = new (ClothZoneFlags Flag, string Label, int Col, int Row)[]
+            var zoneGrid = new (ClothZoneFlags Flag, string Key, string Label, int Col, int Row)[]
             {
-                (ClothZoneFlags.Head,      "Tête",       0, 0),
-                (ClothZoneFlags.Neck,      "Cou",        1, 0),
-                (ClothZoneFlags.Shoulders, "Épaules",    2, 0),
-                (ClothZoneFlags.UpperArms, "Bras",       3, 0),
-                (ClothZoneFlags.Chest,     "Poitrine",   0, 1),
-                (ClothZoneFlags.Belly,     "Ventre",     1, 1),
-                (ClothZoneFlags.Pelvis,    "Bassin",     2, 1),
-                (ClothZoneFlags.Forearms,  "Avant-bras", 3, 1),
-                (ClothZoneFlags.Thighs,    "Cuisses",    0, 2),
-                (ClothZoneFlags.Legs,      "Jambes",     1, 2),
-                (ClothZoneFlags.Feet,      "Pieds",      2, 2),
-                (ClothZoneFlags.Hands,     "Mains",      3, 2)
+                (ClothZoneFlags.Head,      "zone_head",      "Tête",       0, 0),
+                (ClothZoneFlags.Neck,      "zone_neck",      "Cou",        1, 0),
+                (ClothZoneFlags.Shoulders, "zone_shoulders", "Épaules",    2, 0),
+                (ClothZoneFlags.UpperArms, "zone_upperarms", "Bras",       3, 0),
+                (ClothZoneFlags.Chest,     "zone_chest",     "Poitrine",   0, 1),
+                (ClothZoneFlags.Belly,     "zone_belly",     "Ventre",     1, 1),
+                (ClothZoneFlags.Pelvis,    "zone_pelvis",    "Bassin",     2, 1),
+                (ClothZoneFlags.Forearms,  "zone_forearms",  "Avant-bras", 3, 1),
+                (ClothZoneFlags.Thighs,    "zone_thighs",    "Cuisses",    0, 2),
+                (ClothZoneFlags.Legs,      "zone_legs",      "Jambes",     1, 2),
+                (ClothZoneFlags.Feet,      "zone_feet",      "Pieds",      2, 2),
+                (ClothZoneFlags.Hands,     "zone_hands",     "Mains",      3, 2)
             };
 
             foreach (var z in zoneGrid)
             {
-                var cb = new CheckBox
+                var cb = Localization.Bind(new CheckBox
                 {
-                    Text = z.Label,
                     Location = new Point(12 + z.Col * 99, 90 + z.Row * 20),
                     Width = 96,
                     Height = 19,
                     ForeColor = (z.Flag == ClothZoneFlags.Thighs || z.Flag == ClothZoneFlags.Legs || z.Flag == ClothZoneFlags.Feet)
                         ? Color.LightCyan : Color.Gainsboro,
                     Checked = (ClothZoneFlags.SkirtPreset & z.Flag) != 0
-                };
+                }, z.Key, z.Label);
                 var flagCapture = z.Flag;
                 cb.CheckedChanged += (s, e) =>
                 {
@@ -1903,9 +1905,8 @@ namespace UoFiddler.Plugin.Granny3D
             }
 
             // Ligne 5 : Recalculer (Bake) le tissu
-            btnClothBake = new Button
+            btnClothBake = Localization.Bind(new Button
             {
-                Text = "⚡ Recalculer le tissu (boucle sur l'action)",
                 Location = new Point(10, 152),
                 Width = 394,
                 Height = 23,
@@ -1913,14 +1914,13 @@ namespace UoFiddler.Plugin.Granny3D
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8f, FontStyle.Bold)
-            };
+            }, "btn_cloth_bake_full", "⚡ Recalculer le tissu (boucle sur l'action)");
             btnClothBake.Click += (s, e) => BakeCloth();
             _grpClothZones.Controls.Add(btnClothBake);
 
             // Ligne 6 : Mode Jupe / Robe SANS physique (Skinning Pelvis anti-étirement)
-            btnSkirtMode = new Button
+            btnSkirtMode = Localization.Bind(new Button
             {
-                Text = "👗 Mode Jupe / Robe (sans tissu — anti-étirement)",
                 Location = new Point(10, 179),
                 Width = 294,
                 Height = 23,
@@ -1928,14 +1928,13 @@ namespace UoFiddler.Plugin.Granny3D
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 7.75f, FontStyle.Bold)
-            };
+            }, "btn_skirt_mode", "👗 Mode Jupe / Robe (sans tissu — anti-étirement)");
             btnSkirtMode.FlatAppearance.BorderColor = Color.FromArgb(145, 95, 180);
             btnSkirtMode.Click += (s, e) => ApplySkirtModeSelected();
             _grpClothZones.Controls.Add(btnSkirtMode);
 
-            btnSkirtRestore = new Button
+            btnSkirtRestore = Localization.Bind(new Button
             {
-                Text = "↩ Annuler",
                 Location = new Point(308, 179),
                 Width = 96,
                 Height = 23,
@@ -1943,7 +1942,7 @@ namespace UoFiddler.Plugin.Granny3D
                 ForeColor = Color.Gainsboro,
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 7.75f)
-            };
+            }, "btn_undo_short", "↩ Annuler");
             btnSkirtRestore.Click += (s, e) => RestoreSkirtModeSelected();
             _grpClothZones.Controls.Add(btnSkirtRestore);
 
@@ -1954,44 +1953,44 @@ namespace UoFiddler.Plugin.Granny3D
             btnSkinWrap.Click += (s, e) => SkinWrapSelected();
             grpEquip.Controls.Add(btnSkinWrap);
 
-            grpEquip.Controls.Add(new Label { Text = "Portée :", Location = new Point(440, 58), Width = 70, ForeColor = Color.Gainsboro });
+            grpEquip.Controls.Add(Localization.Bind(new Label { Location = new Point(440, 58), Width = 70, ForeColor = Color.Gainsboro }, "lbl_wrap_scope", "Portée :"));
             cmbWrapSource = new ComboBox { Location = new Point(510, 55), Width = 250, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(50, 50, 54), ForeColor = Color.Gainsboro };
             cmbWrapSource.Items.AddRange(new object[] { "Corps entier (auto)", "Parties proches du mesh", "Meshes cochés comme source" });
             cmbWrapSource.SelectedIndex = 0;
             cmbWrapSource.SelectedIndexChanged += (s, e) => RebuildWrapPreview();
             grpEquip.Controls.Add(cmbWrapSource);
 
-            grpEquip.Controls.Add(new Label { Text = "Algorithme :", Location = new Point(440, 84), Width = 80, ForeColor = Color.Gainsboro });
+            grpEquip.Controls.Add(Localization.Bind(new Label { Location = new Point(440, 84), Width = 80, ForeColor = Color.Gainsboro }, "lbl_wrap_algo", "Algorithme :"));
             cmbWrapAlgo = new ComboBox { Location = new Point(520, 81), Width = 240, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(50, 50, 54), ForeColor = Color.Gainsboro };
             cmbWrapAlgo.Items.AddRange(new object[] { "Voisins (sommets)", "Os (capsules)", "Projection surface" });
             cmbWrapAlgo.SelectedIndex = 0;
             cmbWrapAlgo.SelectedIndexChanged += (s, e) => RebuildWrapPreview();
             grpEquip.Controls.Add(cmbWrapAlgo);
 
-            grpEquip.Controls.Add(new Label { Text = "Voisins K", Location = new Point(440, 110), Width = 62, ForeColor = Color.Gray });
+            grpEquip.Controls.Add(Localization.Bind(new Label { Location = new Point(440, 110), Width = 62, ForeColor = Color.Gray }, "lbl_wrap_k", "Voisins K"));
             nudWrapK = MakeNud(504, 107, 1m, 8m, 1m, 0, 46);
             nudWrapK.Value = 4m;
             nudWrapK.ValueChanged += (s, e) => RebuildWrapPreview();
             grpEquip.Controls.Add(nudWrapK);
-            grpEquip.Controls.Add(new Label { Text = "Rayon", Location = new Point(560, 110), Width = 42, ForeColor = Color.Gray });
+            grpEquip.Controls.Add(Localization.Bind(new Label { Location = new Point(560, 110), Width = 42, ForeColor = Color.Gray }, "lbl_wrap_radius", "Rayon"));
             nudWrapRadius = MakeNud(604, 107, 0m, 50m, 0.01m, 2, 56);
             nudWrapRadius.Value = 0m;
             nudWrapRadius.ValueChanged += (s, e) => RebuildWrapPreview();
             grpEquip.Controls.Add(nudWrapRadius);
-            grpEquip.Controls.Add(new Label { Text = "Max os", Location = new Point(668, 110), Width = 48, ForeColor = Color.Gray });
+            grpEquip.Controls.Add(Localization.Bind(new Label { Location = new Point(668, 110), Width = 48, ForeColor = Color.Gray }, "lbl_wrap_max_bones", "Max os"));
             nudWrapMaxBones = MakeNud(716, 107, 1m, 8m, 1m, 0, 44);
             nudWrapMaxBones.Value = 4m;
             nudWrapMaxBones.ValueChanged += (s, e) => RebuildWrapPreview();
             grpEquip.Controls.Add(nudWrapMaxBones);
 
-            grpEquip.Controls.Add(new Label { Text = "Pondération :", Location = new Point(440, 136), Width = 84, ForeColor = Color.Gainsboro });
+            grpEquip.Controls.Add(Localization.Bind(new Label { Location = new Point(440, 136), Width = 84, ForeColor = Color.Gainsboro }, "lbl_wrap_falloff", "Pondération :"));
             cmbWrapFalloff = new ComboBox { Location = new Point(524, 133), Width = 236, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(50, 50, 54), ForeColor = Color.Gainsboro };
             cmbWrapFalloff.Items.AddRange(new object[] { "Inverse distance", "Uniforme", "Gaussien", "Distance au carré" });
             cmbWrapFalloff.SelectedIndex = 0;
             cmbWrapFalloff.SelectedIndexChanged += (s, e) => RebuildWrapPreview();
             grpEquip.Controls.Add(cmbWrapFalloff);
 
-            chkWrapAnatomical = new CheckBox { Text = "Filtre anatomique (jambes/bras D-G)", Location = new Point(440, 160), Width = 300, ForeColor = Color.Gainsboro };
+            chkWrapAnatomical = Localization.Bind(new CheckBox { Location = new Point(440, 160), Width = 300, ForeColor = Color.Gainsboro }, "chk_wrap_anat", "Filtre anatomique (jambes/bras D-G)");
             chkWrapAnatomical.Checked = true;
             chkWrapAnatomical.CheckedChanged += (s, e) => RebuildWrapPreview();
             grpEquip.Controls.Add(chkWrapAnatomical);
@@ -2003,7 +2002,7 @@ namespace UoFiddler.Plugin.Granny3D
             btnWrapPreview = new Button { Text = "Aperçu", Location = new Point(600, 181), Width = 52, Height = 23, BackColor = Color.FromArgb(60, 70, 90), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
             btnWrapPreview.Click += (s, e) => RebuildWrapPreview(true);
             grpEquip.Controls.Add(btnWrapPreview);
-            btnWrapApply = new Button { Text = "Appliquer", Location = new Point(656, 181), Width = 52, Height = 23, BackColor = Color.FromArgb(45, 95, 55), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+            btnWrapApply = Localization.Bind(new Button { Location = new Point(656, 181), Width = 52, Height = 23, BackColor = Color.FromArgb(45, 95, 55), ForeColor = Color.White, FlatStyle = FlatStyle.Flat }, "apply", "Appliquer");
             btnWrapApply.Click += (s, e) => ApplyWrapPreview();
             grpEquip.Controls.Add(btnWrapApply);
             btnWrapCancel = new Button { Text = "Annuler", Location = new Point(712, 181), Width = 48, Height = 23, BackColor = Color.FromArgb(90, 55, 55), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
@@ -2025,14 +2024,14 @@ namespace UoFiddler.Plugin.Granny3D
             _btnShrinkSew.Click += (s, e) => ToggleShrinkSewSelected();
             grpEquip.Controls.Add(_btnShrinkSew);
 
-            var lblPushMargin = new Label { Text = "Marge :", Location = new Point(440, 329), Width = 55, ForeColor = Color.Gray };
+            var lblPushMargin = Localization.Bind(new Label { Location = new Point(440, 329), Width = 55, ForeColor = Color.Gray }, "lbl_margin", "Marge :");
             grpEquip.Controls.Add(lblPushMargin);
             var nudPushMargin = new NumericUpDown { Location = new Point(500, 326), Width = 70, Minimum = 0m, Maximum = 0.15m, Increment = 0.001m, DecimalPlaces = 4, Value = 0.005m, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle };
             nudPushMargin.ValueChanged += (s, e) => { _pushOutMargin = (float)nudPushMargin.Value; OnClothingEffectParameterChanged(); };
             grpEquip.Controls.Add(nudPushMargin);
             _nudPushMargin = nudPushMargin;
 
-            var lblSewShrink = new Label { Text = "Force :", Location = new Point(585, 329), Width = 50, ForeColor = Color.Gray };
+            var lblSewShrink = Localization.Bind(new Label { Location = new Point(585, 329), Width = 50, ForeColor = Color.Gray }, "lbl_force", "Force :");
             grpEquip.Controls.Add(lblSewShrink);
             var nudSewForce = new NumericUpDown { Location = new Point(640, 326), Width = 50, Minimum = 0.05m, Maximum = 2.0m, Increment = 0.05m, DecimalPlaces = 2, Value = 0.3m, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle };
             nudSewForce.ValueChanged += (s, e) => { _sewShrinkForce = (float)nudSewForce.Value; OnClothingEffectParameterChanged(); };
@@ -2040,17 +2039,16 @@ namespace UoFiddler.Plugin.Granny3D
             _nudSewForce = nudSewForce;
 
             // ---- Panneau Weld (Souder sommets proches — compatible Zones tissu ou Tout le mesh) ----
-            _grpWeld = new GroupBox
+            _grpWeld = Localization.Bind(new GroupBox
             {
-                Text = "🔗 Souder sommets proches (Weld)",
                 Location = new Point(440, 354),
                 Width = 320,
                 Height = 96,
                 ForeColor = Color.Orange,
                 BackColor = Color.FromArgb(38, 38, 42)
-            };
+            }, "grp_weld", "🔗 Souder sommets proches (Weld)");
 
-            _grpWeld.Controls.Add(new Label { Text = "Tol. (mm) :", Location = new Point(8, 22), Width = 62, ForeColor = Color.Silver });
+            _grpWeld.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 22), Width = 62, ForeColor = Color.Silver }, "lbl_weld_tol", "Tol. (mm) :"));
             nudWeldTol = new NumericUpDown
             {
                 Location = new Point(72, 19), Width = 56,
@@ -2060,19 +2058,17 @@ namespace UoFiddler.Plugin.Granny3D
             };
             _grpWeld.Controls.Add(nudWeldTol);
 
-            chkWeldZonesOnly = new CheckBox
+            chkWeldZonesOnly = Localization.Bind(new CheckBox
             {
-                Text = "Zones tissu cochées seul.",
                 Location = new Point(136, 20),
                 Width = 178,
                 ForeColor = Color.LightCyan,
                 Checked = true
-            };
+            }, "chk_weld_zones_only", "Zones tissu cochées seul.");
             _grpWeld.Controls.Add(chkWeldZonesOnly);
 
-            btnWeldApply = new Button
+            btnWeldApply = Localization.Bind(new Button
             {
-                Text = "🔗 Souder (Weld) les sommets",
                 Location = new Point(8, 46),
                 Width = 216,
                 Height = 24,
@@ -2080,14 +2076,13 @@ namespace UoFiddler.Plugin.Granny3D
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8f, FontStyle.Bold)
-            };
+            }, "btn_weld_apply", "🔗 Souder (Weld) les sommets");
             btnWeldApply.FlatAppearance.BorderColor = Color.FromArgb(190, 120, 50);
             btnWeldApply.Click += (s, e) => WeldSelectedMeshVertices((float)nudWeldTol.Value / 1000f, chkWeldZonesOnly.Checked);
             _grpWeld.Controls.Add(btnWeldApply);
 
-            btnWeldUndo = new Button
+            btnWeldUndo = Localization.Bind(new Button
             {
-                Text = "↩ Annuler",
                 Location = new Point(228, 46),
                 Width = 84,
                 Height = 24,
@@ -2095,13 +2090,12 @@ namespace UoFiddler.Plugin.Granny3D
                 ForeColor = Color.Gainsboro,
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 7.75f)
-            };
+            }, "btn_undo_short", "↩ Annuler");
             btnWeldUndo.Click += (s, e) => UndoWeldSelectedMesh();
             _grpWeld.Controls.Add(btnWeldUndo);
 
-            btnStripInner = new Button
+            btnStripInner = Localization.Bind(new Button
             {
-                Text = "✂ Retirer doublure intérieure (anti-traversée 2 couches)",
                 Location = new Point(8, 72),
                 Width = 304,
                 Height = 20,
@@ -2109,7 +2103,7 @@ namespace UoFiddler.Plugin.Granny3D
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 7.5f, FontStyle.Bold)
-            };
+            }, "btn_strip_inner", "✂ Retirer doublure intérieure (anti-traversée 2 couches)");
             btnStripInner.FlatAppearance.BorderColor = Color.FromArgb(145, 90, 130);
             btnStripInner.Click += (s, e) => StripInnerLayerSelectedMesh(chkWeldZonesOnly.Checked);
             _grpWeld.Controls.Add(btnStripInner);
@@ -2220,7 +2214,7 @@ namespace UoFiddler.Plugin.Granny3D
             };
             _grpColliders.Controls.Add(_chkColVisible);
 
-            _grpColliders.Controls.Add(new Label { Text = "Collider :", Location = new Point(102, 50), Width = 55, ForeColor = Color.Gainsboro });
+            _grpColliders.Controls.Add(Localization.Bind(new Label { Location = new Point(102, 50), Width = 55, ForeColor = Color.Gainsboro }, "lbl_collider", "Collider :"));
             _cmbColliderSelect = new ComboBox
             {
                 Location = new Point(158, 47),
@@ -2263,7 +2257,7 @@ namespace UoFiddler.Plugin.Granny3D
             _grpColliders.Controls.Add(_lblSelectedColInfo);
 
             // Row 4: Position (Offset X, Y, Z in cm) for selected collider
-            _grpColliders.Controls.Add(new Label { Text = "Pos (cm) :", Location = new Point(8, 98), Width = 60, ForeColor = Color.Gold, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold) });
+            _grpColliders.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 98), Width = 60, ForeColor = Color.Gold, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold) }, "lbl_col_pos", "Pos (cm) :"));
             _grpColliders.Controls.Add(new Label { Text = "X", Location = new Point(70, 98), Width = 14, ForeColor = Color.Gray });
             _nudColPosX = new NumericUpDown { Location = new Point(86, 96), Width = 66, Minimum = -50m, Maximum = 50m, Increment = 0.5m, DecimalPlaces = 1, Value = 0.0m, BackColor = Color.FromArgb(28, 28, 32), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
             _nudColPosX.ValueChanged += (s, e) => OnSelectedColliderParameterChanged();
@@ -2280,7 +2274,7 @@ namespace UoFiddler.Plugin.Granny3D
             _grpColliders.Controls.Add(_nudColPosZ);
 
             // Row 5: Dimensions / Scale (X = Largeur, Y = Profondeur avant/arrière, Z = Hauteur)
-            _grpColliders.Controls.Add(new Label { Text = "Dim (X,Y,Z) :", Location = new Point(8, 126), Width = 72, ForeColor = Color.LightCyan, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold) });
+            _grpColliders.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 126), Width = 72, ForeColor = Color.LightCyan, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold) }, "lbl_col_dim", "Dim (X,Y,Z) :"));
             _grpColliders.Controls.Add(new Label { Text = "X", Location = new Point(80, 126), Width = 14, ForeColor = Color.Gray });
             _nudColDimX = new NumericUpDown { Location = new Point(96, 124), Width = 66, Minimum = 0.20m, Maximum = 4.00m, Increment = 0.05m, DecimalPlaces = 2, Value = 1.00m, BackColor = Color.FromArgb(28, 28, 32), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
             _nudColDimX.ValueChanged += (s, e) => OnSelectedColliderParameterChanged();
@@ -2297,12 +2291,12 @@ namespace UoFiddler.Plugin.Granny3D
             _grpColliders.Controls.Add(_nudColDimZ);
 
             // Row 6: Taille / Rayon multiplicateur du collider
-            _grpColliders.Controls.Add(new Label { Text = "Taille / Rayon :", Location = new Point(8, 154), Width = 95, ForeColor = Color.Gainsboro });
+            _grpColliders.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 154), Width = 95, ForeColor = Color.Gainsboro }, "lbl_col_radius", "Taille / Rayon :"));
             _nudColRadius = new NumericUpDown { Location = new Point(106, 152), Width = 66, Minimum = 0.20m, Maximum = 4.00m, Increment = 0.05m, DecimalPlaces = 2, Value = 1.00m, BackColor = Color.FromArgb(28, 28, 32), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
             _nudColRadius.ValueChanged += (s, e) => OnSelectedColliderParameterChanged();
             _grpColliders.Controls.Add(_nudColRadius);
 
-            _grpColliders.Controls.Add(new Label { Text = "Marge globale :", Location = new Point(184, 154), Width = 88, ForeColor = Color.Gray });
+            _grpColliders.Controls.Add(Localization.Bind(new Label { Location = new Point(184, 154), Width = 88, ForeColor = Color.Gray }, "lbl_col_margin", "Marge globale :"));
             _nudColMargin = new NumericUpDown
             {
                 Location = new Point(274, 152),
@@ -2326,7 +2320,7 @@ namespace UoFiddler.Plugin.Granny3D
             _grpColliders.Controls.Add(_nudColMargin);
 
             // Row 7: Global scale
-            _grpColliders.Controls.Add(new Label { Text = "Échelle globale :", Location = new Point(8, 182), Width = 95, ForeColor = Color.Gainsboro });
+            _grpColliders.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 182), Width = 95, ForeColor = Color.Gainsboro }, "lbl_col_scale", "Échelle globale :"));
             _nudColGlobalScale = new NumericUpDown { Location = new Point(106, 180), Width = 66, Minimum = 0.50m, Maximum = 2.50m, Increment = 0.05m, DecimalPlaces = 2, Value = 1.00m, BackColor = Color.FromArgb(28, 28, 32), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
             _nudColGlobalScale.ValueChanged += (s, e) => { _colGlobalScale = (float)_nudColGlobalScale.Value; OnClothingEffectParameterChanged(); };
             _grpColliders.Controls.Add(_nudColGlobalScale);
@@ -2431,7 +2425,7 @@ namespace UoFiddler.Plugin.Granny3D
             _btnBrushUndo.Click += (s, e) => SculptUndo();
             _grpSculptBrush.Controls.Add(_btnBrushUndo);
 
-            _grpSculptBrush.Controls.Add(new Label { Text = "Outil :", Location = new Point(10, 52), Width = 45, ForeColor = Color.Gainsboro });
+            _grpSculptBrush.Controls.Add(Localization.Bind(new Label { Location = new Point(10, 52), Width = 45, ForeColor = Color.Gainsboro }, "lbl_brush_tool", "Outil :"));
             _cmbBrushMode = new ComboBox
             {
                 Location = new Point(60, 49),
@@ -2464,14 +2458,14 @@ namespace UoFiddler.Plugin.Granny3D
             _btnBrushReset.Click += (s, e) => SculptReset();
             _grpSculptBrush.Controls.Add(_btnBrushReset);
 
-            _grpSculptBrush.Controls.Add(new Label { Text = "Rayon :", Location = new Point(10, 82), Width = 50, ForeColor = Color.Gray });
+            _grpSculptBrush.Controls.Add(Localization.Bind(new Label { Location = new Point(10, 82), Width = 50, ForeColor = Color.Gray }, "lbl_brush_radius", "Rayon :"));
             _nudBrushRadius = MakeNud(60, 79, 0.005m, 0.50m, 0.005m, 3, 65);
             _nudBrushRadius.Value = 0.040m;
             _nudBrushRadius.ValueChanged += (s, e) => { if (glControl != null && glControl.IsHandleCreated) glControl.Invalidate(); };
             _grpSculptBrush.Controls.Add(_nudBrushRadius);
             _grpSculptBrush.Controls.Add(new Label { Text = "(cm)", Location = new Point(128, 82), Width = 32, ForeColor = Color.DarkGray });
 
-            _grpSculptBrush.Controls.Add(new Label { Text = "Force :", Location = new Point(170, 82), Width = 45, ForeColor = Color.Gray });
+            _grpSculptBrush.Controls.Add(Localization.Bind(new Label { Location = new Point(170, 82), Width = 45, ForeColor = Color.Gray }, "lbl_force", "Force :"));
             _nudBrushPower = MakeNud(215, 79, 0.01m, 2.0m, 0.05m, 2, 55);
             _nudBrushPower.Value = 0.35m;
             _grpSculptBrush.Controls.Add(_nudBrushPower);
@@ -2808,15 +2802,15 @@ namespace UoFiddler.Plugin.Granny3D
                 cb.SelectedIndexChanged += CharCombo_Changed;
                 return cb;
             }
-            grpChar.Controls.Add(new Label { Text = "Visage", Location = new Point(8, 50), Width = 232, ForeColor = Color.Gainsboro });
+            grpChar.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 50), Width = 232, ForeColor = Color.Gainsboro }, "lbl_char_face", "Visage"));
             cbCharFace = MakeSlotCombo(68);
-            grpChar.Controls.Add(new Label { Text = "Coiffure", Location = new Point(8, 96), Width = 232, ForeColor = Color.Gainsboro });
+            grpChar.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 96), Width = 232, ForeColor = Color.Gainsboro }, "lbl_char_hair", "Coiffure"));
             cbCharHair = MakeSlotCombo(114);
-            grpChar.Controls.Add(new Label { Text = "Barbe (homme)", Location = new Point(8, 142), Width = 232, ForeColor = Color.Gainsboro });
+            grpChar.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 142), Width = 232, ForeColor = Color.Gainsboro }, "lbl_char_beard", "Barbe (homme)"));
             cbCharBeard = MakeSlotCombo(160);
-            grpChar.Controls.Add(new Label { Text = "Torse", Location = new Point(8, 188), Width = 232, ForeColor = Color.Gainsboro });
+            grpChar.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 188), Width = 232, ForeColor = Color.Gainsboro }, "lbl_char_torso", "Torse"));
             cbCharTorso = MakeSlotCombo(206);
-            grpChar.Controls.Add(new Label { Text = "Peau (corps)", Location = new Point(8, 234), Width = 232, ForeColor = Color.Gainsboro });
+            grpChar.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 234), Width = 232, ForeColor = Color.Gainsboro }, "lbl_char_skin", "Peau (corps)"));
             cbCharSkin = MakeSlotCombo(252);
             cbCharSkin.SelectedIndexChanged += CharSkin_Changed;
             // Multipart character preset buttons (Save / Load / Reset / Unified .char export)
@@ -2896,50 +2890,50 @@ namespace UoFiddler.Plugin.Granny3D
             chkUoView = new CheckBox { Text = "Afficher le rendu UO", Location = new Point(8, 20), Width = 232, Checked = true, ForeColor = Color.Gainsboro };
             chkUoView.CheckedChanged += (s, e) => { _uoView = chkUoView.Checked; if (glControl != null) glControl.Invalidate(); };
 
-            grpCamera.Controls.Add(new Label { Text = "Mode", Location = new Point(8, 44), Width = 110, Height = 15, ForeColor = Color.Gray });
+            grpCamera.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 44), Width = 110, Height = 15, ForeColor = Color.Gray }, "lbl_cam_mode", "Mode"));
             cmbUoMode = new ComboBox { Location = new Point(8, 62), Width = 110, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro };
             cmbUoMode.Items.AddRange(new object[] { "Vue 1 dir.", "Planche 5" });
             cmbUoMode.SelectedIndex = 0;
             cmbUoMode.SelectedIndexChanged += (s, e) => { _uoSheet = cmbUoMode.SelectedIndex == 1; if (glControl != null) glControl.Invalidate(); };
 
-            grpCamera.Controls.Add(new Label { Text = "Direction", Location = new Point(124, 44), Width = 114, Height = 15, ForeColor = Color.Gray });
+            grpCamera.Controls.Add(Localization.Bind(new Label { Location = new Point(124, 44), Width = 114, Height = 15, ForeColor = Color.Gray }, "lbl_cam_dir", "Direction"));
             cmbUoDir = new ComboBox { Location = new Point(124, 62), Width = 114, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro };
             cmbUoDir.Items.AddRange(new object[] { "N (0)", "NE (1)", "E (2)", "SE (3)", "S (4)" });
             cmbUoDir.SelectedIndex = 4;
             cmbUoDir.SelectedIndexChanged += (s, e) => { _uoDirection = cmbUoDir.SelectedIndex; if (glControl != null) glControl.Invalidate(); };
 
-            grpCamera.Controls.Add(new Label { Text = "Zoom", Location = new Point(8, 90), Width = 110, Height = 15, ForeColor = Color.Gray });
+            grpCamera.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 90), Width = 110, Height = 15, ForeColor = Color.Gray }, "lbl_cam_zoom", "Zoom"));
             nudUoZoom = new NumericUpDown { Location = new Point(8, 108), Width = 110, Minimum = 0.05m, Maximum = 6m, Increment = 0.02m, DecimalPlaces = 2, Value = 0.27m, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle };
             nudUoZoom.ValueChanged += (s, e) => { _uoZoom = (float)nudUoZoom.Value; if (glControl != null) glControl.Invalidate(); };
 
-            grpCamera.Controls.Add(new Label { Text = "Inclinaison (°)", Location = new Point(124, 90), Width = 114, Height = 15, ForeColor = Color.Gray });
+            grpCamera.Controls.Add(Localization.Bind(new Label { Location = new Point(124, 90), Width = 114, Height = 15, ForeColor = Color.Gray }, "lbl_cam_elev", "Inclinaison (°)"));
             nudUoElev = new NumericUpDown { Location = new Point(124, 108), Width = 114, Minimum = 5m, Maximum = 60m, Increment = 0.5m, DecimalPlaces = 2, Value = 26.565m, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle };
             nudUoElev.ValueChanged += (s, e) => { _uoElevationDeg = (float)nudUoElev.Value; if (glControl != null) glControl.Invalidate(); };
 
-            grpCamera.Controls.Add(new Label { Text = "Éch. verticale", Location = new Point(8, 136), Width = 110, Height = 15, ForeColor = Color.Gray });
+            grpCamera.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 136), Width = 110, Height = 15, ForeColor = Color.Gray }, "lbl_cam_vert_scale", "Éch. verticale"));
             nudUoVert = new NumericUpDown { Location = new Point(8, 154), Width = 110, Minimum = 0.2m, Maximum = 3m, Increment = 0.05m, DecimalPlaces = 2, Value = 1m, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle };
             nudUoVert.ValueChanged += (s, e) => { _uoVertScale = (float)nudUoVert.Value; if (glControl != null) glControl.Invalidate(); };
 
-            grpCamera.Controls.Add(new Label { Text = "Luminosité", Location = new Point(124, 136), Width = 114, Height = 15, ForeColor = Color.Gray });
+            grpCamera.Controls.Add(Localization.Bind(new Label { Location = new Point(124, 136), Width = 114, Height = 15, ForeColor = Color.Gray }, "lbl_cam_bright", "Luminosité"));
             nudUoBright = new NumericUpDown { Location = new Point(124, 154), Width = 114, Minimum = 0.2m, Maximum = 2m, Increment = 0.05m, DecimalPlaces = 2, Value = 0.8m, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle };
             nudUoBright.ValueChanged += (s, e) => { _uoBrightness = (float)nudUoBright.Value; if (glControl != null) glControl.Invalidate(); };
 
             chkUoFeet = new CheckBox { Text = "Pieds sur la ligne rouge", Location = new Point(8, 184), Width = 232, Checked = true, ForeColor = Color.Gainsboro };
             chkUoFeet.CheckedChanged += (s, e) => { _uoFeetOnLine = chkUoFeet.Checked; if (glControl != null) glControl.Invalidate(); };
 
-            grpCamera.Controls.Add(new Label { Text = "Décalage X", Location = new Point(8, 208), Width = 110, Height = 15, ForeColor = Color.Gray });
+            grpCamera.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 208), Width = 110, Height = 15, ForeColor = Color.Gray }, "lbl_cam_off_x", "Décalage X"));
             nudUoOffX = new NumericUpDown { Location = new Point(8, 226), Width = 110, Minimum = -2m, Maximum = 2m, Increment = 0.02m, DecimalPlaces = 3, Value = 0m, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle };
             nudUoOffX.ValueChanged += (s, e) => { _uoOffX = (float)nudUoOffX.Value; if (glControl != null) glControl.Invalidate(); };
 
-            grpCamera.Controls.Add(new Label { Text = "Décalage Y", Location = new Point(124, 208), Width = 114, Height = 15, ForeColor = Color.Gray });
+            grpCamera.Controls.Add(Localization.Bind(new Label { Location = new Point(124, 208), Width = 114, Height = 15, ForeColor = Color.Gray }, "lbl_cam_off_y", "Décalage Y"));
             nudUoOffY = new NumericUpDown { Location = new Point(124, 226), Width = 114, Minimum = -2m, Maximum = 2m, Increment = 0.02m, DecimalPlaces = 3, Value = -0.080m, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle };
             nudUoOffY.ValueChanged += (s, e) => { _uoOffY = (float)nudUoOffY.Value; if (glControl != null) glControl.Invalidate(); };
 
-            grpCamera.Controls.Add(new Label { Text = "Rotation (°)", Location = new Point(8, 254), Width = 110, Height = 15, ForeColor = Color.Gray });
+            grpCamera.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 254), Width = 110, Height = 15, ForeColor = Color.Gray }, "lbl_cam_rot", "Rotation (°)"));
             nudUoYaw = new NumericUpDown { Location = new Point(8, 272), Width = 110, Minimum = -180m, Maximum = 180m, Increment = 5m, DecimalPlaces = 0, Value = 180m, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle };
             nudUoYaw.ValueChanged += (s, e) => { _uoYawOffsetDeg = (float)nudUoYaw.Value; if (glControl != null) glControl.Invalidate(); };
 
-            grpCamera.Controls.Add(new Label { Text = "Zoom global %", Location = new Point(124, 254), Width = 114, Height = 15, ForeColor = Color.Gray });
+            grpCamera.Controls.Add(Localization.Bind(new Label { Location = new Point(124, 254), Width = 114, Height = 15, ForeColor = Color.Gray }, "lbl_cam_global_zoom", "Zoom global %"));
             nudUoGlobal = new NumericUpDown { Location = new Point(124, 272), Width = 114, Minimum = 10m, Maximum = 500m, Increment = 25m, DecimalPlaces = 0, Value = 100m, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle };
             nudUoGlobal.ValueChanged += (s, e) => { _uoGlobalZoom = (float)nudUoGlobal.Value / 100f; if (glControl != null) glControl.Invalidate(); };
 
@@ -2947,19 +2941,19 @@ namespace UoFiddler.Plugin.Granny3D
             chkUoRef = new CheckBox { Text = "Réf. c_man (superposée)", Location = new Point(8, 302), Width = 232, Checked = false, ForeColor = Color.Gainsboro };
             chkUoRef.CheckedChanged += (s, e) => { _uoRefShow = chkUoRef.Checked; if (glControl != null) glControl.Invalidate(); };
 
-            grpCamera.Controls.Add(new Label { Text = "Action réf.", Location = new Point(8, 326), Width = 110, Height = 15, ForeColor = Color.Gray });
+            grpCamera.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 326), Width = 110, Height = 15, ForeColor = Color.Gray }, "lbl_ref_action", "Action réf."));
             nudUoRefAction = new NumericUpDown { Location = new Point(8, 344), Width = 110, Minimum = 0m, Maximum = 34m, Increment = 1m, DecimalPlaces = 0, Value = 0m, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle };
             nudUoRefAction.ValueChanged += (s, e) => { _uoRefAction = (int)nudUoRefAction.Value; _uoRefKey = int.MinValue; if (glControl != null) glControl.Invalidate(); };
 
-            grpCamera.Controls.Add(new Label { Text = "Frame réf.", Location = new Point(124, 326), Width = 114, Height = 15, ForeColor = Color.Gray });
+            grpCamera.Controls.Add(Localization.Bind(new Label { Location = new Point(124, 326), Width = 114, Height = 15, ForeColor = Color.Gray }, "lbl_ref_frame", "Frame réf."));
             nudUoRefFrame = new NumericUpDown { Location = new Point(124, 344), Width = 114, Minimum = 0m, Maximum = 40m, Increment = 1m, DecimalPlaces = 0, Value = 0m, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle };
             nudUoRefFrame.ValueChanged += (s, e) => { _uoRefFrame = (int)nudUoRefFrame.Value; _uoRefKey = int.MinValue; if (glControl != null) glControl.Invalidate(); };
 
-            grpCamera.Controls.Add(new Label { Text = "Éch. réf.", Location = new Point(8, 372), Width = 110, Height = 15, ForeColor = Color.Gray });
+            grpCamera.Controls.Add(Localization.Bind(new Label { Location = new Point(8, 372), Width = 110, Height = 15, ForeColor = Color.Gray }, "lbl_ref_scale", "Éch. réf."));
             nudUoRefScale = new NumericUpDown { Location = new Point(8, 390), Width = 110, Minimum = 0.05m, Maximum = 40m, Increment = 0.05m, DecimalPlaces = 2, Value = 1m, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle };
             nudUoRefScale.ValueChanged += (s, e) => { _uoRefScale = (float)nudUoRefScale.Value; if (glControl != null) glControl.Invalidate(); };
 
-            grpCamera.Controls.Add(new Label { Text = "Opacité %", Location = new Point(124, 372), Width = 114, Height = 15, ForeColor = Color.Gray });
+            grpCamera.Controls.Add(Localization.Bind(new Label { Location = new Point(124, 372), Width = 114, Height = 15, ForeColor = Color.Gray }, "lbl_ref_opacity", "Opacité %"));
             nudUoRefOpacity = new NumericUpDown { Location = new Point(124, 390), Width = 114, Minimum = 0m, Maximum = 100m, Increment = 5m, DecimalPlaces = 0, Value = 55m, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle };
             nudUoRefOpacity.ValueChanged += (s, e) => { _uoRefOpacity = (float)nudUoRefOpacity.Value / 100f; if (glControl != null) glControl.Invalidate(); };
 
@@ -3031,38 +3025,35 @@ namespace UoFiddler.Plugin.Granny3D
             btnLoadCamera.Click += (s, e) => LoadCameraPresetDialog();
 
             // Normal Map controls (PBR relief)
-            chkNormalMap = new CheckBox
+            chkNormalMap = Localization.Bind(new CheckBox
             {
-                Text = "Normal Map (relief)",
                 Location = new Point(8, 484),
                 Width = 148,
                 Height = 20,
                 Checked = true,
                 ForeColor = Color.LightSkyBlue,
                 Font = new Font("Segoe UI", 8.2f, FontStyle.Bold)
-            };
+            }, "chk_normal_map", "Normal Map (relief)");
             chkNormalMap.CheckedChanged += (s, e) => { _useNormalMap = chkNormalMap.Checked; if (glControl != null) glControl.Invalidate(); };
 
-            chkNormalInvertY = new CheckBox
+            chkNormalInvertY = Localization.Bind(new CheckBox
             {
-                Text = "Inv. Y",
                 Location = new Point(162, 484),
                 Width = 76,
                 Height = 20,
                 Checked = false,
                 ForeColor = Color.Gainsboro,
                 Font = new Font("Segoe UI", 8f)
-            };
+            }, "chk_normal_invert_y", "Inv. Y");
             chkNormalInvertY.CheckedChanged += (s, e) => { _normalMapInvertY = chkNormalInvertY.Checked; if (glControl != null) glControl.Invalidate(); };
 
-            var lblNormalStr = new Label
+            var lblNormalStr = Localization.Bind(new Label
             {
-                Text = "Force relief :",
                 Location = new Point(8, 510),
                 Width = 110,
                 Height = 18,
                 ForeColor = Color.Gray
-            };
+            }, "lbl_normal_strength", "Force relief :");
             nudNormalStrength = new NumericUpDown
             {
                 Location = new Point(124, 508),
@@ -3078,16 +3069,15 @@ namespace UoFiddler.Plugin.Granny3D
             };
             nudNormalStrength.ValueChanged += (s, e) => { _normalMapStrength = (float)nudNormalStrength.Value; if (glControl != null) glControl.Invalidate(); };
 
-            chkAntiClipBody = new CheckBox
+            chkAntiClipBody = Localization.Bind(new CheckBox
             {
-                Text = "Anti-traversée corps (Auto)",
                 Location = new Point(8, 534),
                 Width = 230,
                 Height = 20,
                 Checked = true,
                 ForeColor = Color.LightGreen,
                 Font = new Font("Segoe UI", 8.2f, FontStyle.Bold)
-            };
+            }, "chk_anticlip_body", "Anti-traversée corps (Auto)");
             chkAntiClipBody.CheckedChanged += (s, e) =>
             {
                 _antiClipBody = chkAntiClipBody.Checked;
@@ -3095,15 +3085,14 @@ namespace UoFiddler.Plugin.Granny3D
                 if (glControl != null && glControl.IsHandleCreated) glControl.Invalidate();
             };
 
-            var lblCamInfo = new Label
+            var lblCamInfo = Localization.Bind(new Label
             {
-                Text = "Préréglages caméra & rendu UO",
                 Location = new Point(8, 558),
                 Width = 230,
                 Height = 20,
                 ForeColor = Color.DarkGray,
                 Font = new Font("Segoe UI", 7.5f)
-            };
+            }, "lbl_cam_presets_info", "Préréglages caméra & rendu UO");
 
             grpCamera.Controls.AddRange(new Control[] {
                 chkUoView, cmbUoMode, cmbUoDir, nudUoZoom, nudUoElev, nudUoVert, nudUoBright,
@@ -3160,16 +3149,10 @@ namespace UoFiddler.Plugin.Granny3D
             Controls.Add(mainSplit);
             ResumeLayout(false);
 
-            // Initial splitter positions: restore the user's last layout if saved,
-            // otherwise sensible defaults (models column doubled 364 -> 728, animations 420 high).
-            SetSplitterDistance(mainSplit, LayoutMainSplit > 0 ? LayoutMainSplit : 728);
-            SetSplitterDistance(leftSplit, LayoutLeftSplit > 0 ? LayoutLeftSplit : 320);
-            SetSplitterDistance(animSplit, LayoutAnimSplit > 0 ? LayoutAnimSplit : 420);
-
-            // Remember the layout when the user drags a splitter, and persist on close.
-            mainSplit.SplitterMoved += (s, e) => LayoutMainSplit = mainSplit.SplitterDistance;
-            leftSplit.SplitterMoved += (s, e) => LayoutLeftSplit = leftSplit.SplitterDistance;
-            animSplit.SplitterMoved += (s, e) => LayoutAnimSplit = animSplit.SplitterDistance;
+            // Remember the layout only when the user actually drags a splitter after initial sizing.
+            mainSplit.SplitterMoved += (s, e) => { if (!_applyingSplitters && _splittersConfigured && Visible) LayoutMainSplit = mainSplit.SplitterDistance; };
+            leftSplit.SplitterMoved += (s, e) => { if (!_applyingSplitters && _splittersConfigured && Visible) LayoutLeftSplit = leftSplit.SplitterDistance; };
+            animSplit.SplitterMoved += (s, e) => { if (!_applyingSplitters && _splittersConfigured && Visible) LayoutAnimSplit = animSplit.SplitterDistance; };
 
             LoadCategoryTree();
             Localization.LanguageChanged += UpdateUILanguage;
@@ -3251,60 +3234,143 @@ namespace UoFiddler.Plugin.Granny3D
                 cbBones.Items[0] = Localization.Tr("cb_bone_none", "(non attaché)");
             }
 
+            if (cbMirrorArms != null) cbMirrorArms.Text = Localization.Tr("chk_mirror_arms", "Miroir sagittal D/G (Gants/Bras)");
+            if (lblCharInfo != null && _charGender == 0) lblCharInfo.Text = Localization.Tr("lbl_load_human", "Chargez H_Male / H_Female");
+            if (lblHueName != null && nudHue != null && nudHue.Value == 0) lblHueName.Text = Localization.Tr("lbl_hue_orig", "#0 (Original / Non teinté)");
+            if (lblEquipTarget != null && _loadedMeshes.Count == 0) lblEquipTarget.Text = Localization.Tr("lbl_equip_target_none", "Cible : (sélectionnez un mesh dans « Meshes affichés »)");
+
+            void RetranslateCombo(ComboBox cb, string[] items)
+            {
+                if (cb == null || cb.Items.Count != items.Length) return;
+                bool prevSupp = _suppressEquip;
+                _suppressEquip = true;
+                try
+                {
+                    int idx = cb.SelectedIndex;
+                    for (int i = 0; i < items.Length; i++) cb.Items[i] = items[i];
+                    if (idx >= 0 && idx < cb.Items.Count) cb.SelectedIndex = idx;
+                }
+                finally { _suppressEquip = prevSupp; }
+            }
+
+            RetranslateCombo(cmbHueTarget, new[] {
+                Localization.Tr("target_selected", "Mesh sélectionné"),
+                Localization.Tr("target_accessories", "Tous les équipements"),
+                Localization.Tr("target_all", "Tous les meshes")
+            });
+            RetranslateCombo(cmbCutoutRole, new[] {
+                Localization.Tr("cutout_body", "Body (corps visible)"),
+                Localization.Tr("cutout_acc", "Accessory (découpe le corps)"),
+                Localization.Tr("cutout_mount", "Mount (monture / occluder)")
+            });
+            RetranslateCombo(cmbWrapSource, new[] {
+                Localization.Tr("wrap_src_body", "Corps entier (auto)"),
+                Localization.Tr("wrap_src_near", "Parties proches du mesh"),
+                Localization.Tr("wrap_src_checked", "Meshes cochés comme source")
+            });
+            RetranslateCombo(cmbWrapAlgo, new[] {
+                Localization.Tr("wrap_algo_knn", "Voisins (sommets)"),
+                Localization.Tr("wrap_algo_bones", "Os (capsules)"),
+                Localization.Tr("wrap_algo_surf", "Projection surface")
+            });
+            RetranslateCombo(cmbWrapFalloff, new[] {
+                Localization.Tr("wrap_fall_inv", "Inverse distance"),
+                Localization.Tr("wrap_fall_uni", "Uniforme"),
+                Localization.Tr("wrap_fall_gauss", "Gaussien"),
+                Localization.Tr("wrap_fall_sq", "Distance au carré")
+            });
+            RetranslateCombo(cmbUoMode, new[] {
+                Localization.Tr("cam_mode_1dir", "Vue 1 dir."),
+                Localization.Tr("cam_mode_5sheet", "Planche 5")
+            });
+            if (cmbMount != null && cmbMount.Items.Count > 0)
+            {
+                int mIdx = cmbMount.SelectedIndex;
+                cmbMount.Items[0] = Localization.Tr("mount_none", "(aucune)");
+                if (mIdx >= 0 && mIdx < cmbMount.Items.Count) cmbMount.SelectedIndex = mIdx;
+            }
+
             if (cmbLanguage != null)
             {
-                int desired = string.Equals(Localization.CurrentLanguage, "en", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+                int desired = Localization.CurrentLanguage.ToLowerInvariant() switch { "en" => 1, "de" => 2, _ => 0 };
                 if (cmbLanguage.SelectedIndex != desired)
                     cmbLanguage.SelectedIndex = desired;
             }
         }
 
         private bool _splittersConfigured;
+        private bool _applyingSplitters;
+
+        private void ScheduleApplySplitters()
+        {
+            if (_splittersConfigured || !IsHandleCreated || !Visible) return;
+            if (_mainSplit == null || _leftSplit == null || _animSplit == null) return;
+            if (Width < 500 || Height < 350) return;
+            try { BeginInvoke((Action)(() => ApplySavedSplitters())); } catch { }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            ScheduleApplySplitters();
+        }
 
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            if (Visible && !_splittersConfigured)
-            {
-                _splittersConfigured = true;
-                try { BeginInvoke((Action)(() => ApplySavedSplitters())); } catch { }
-            }
+            ScheduleApplySplitters();
         }
 
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            if (!_splittersConfigured && Width >= 800)
-            {
-                _splittersConfigured = true;
-                try { BeginInvoke((Action)(() => ApplySavedSplitters())); } catch { }
-            }
+            ScheduleApplySplitters();
         }
 
         private void ApplySavedSplitters()
         {
+            if (_splittersConfigured) return;
+            if (_mainSplit == null || _leftSplit == null || _animSplit == null) return;
+            if (_mainSplit.Width < 500 || _leftSplit.Height < 300) return;
+
+            _applyingSplitters = true;
             try
             {
-                if (_mainSplit != null)
+                int defaultMain = Math.Min(540, Math.Max(420, (int)(_mainSplit.Width * 0.28f)));
+                int targetMain = LayoutMainSplit > 0 ? LayoutMainSplit : defaultMain;
+                SetSplitterDistance(_mainSplit, targetMain);
+
+                int leftH = _leftSplit.Height;
+                int targetLeft;
+                int targetAnim;
+                if (LayoutLeftSplit > 0 && LayoutAnimSplit > 0)
                 {
-                    int targetMain = LayoutMainSplit > 0 ? LayoutMainSplit : 728;
-                    if (targetMain < 550) targetMain = 728;
-                    SetSplitterDistance(_mainSplit, targetMain);
+                    targetLeft = LayoutLeftSplit;
+                    targetAnim = LayoutAnimSplit;
                 }
-                if (_leftSplit != null)
+                else
                 {
-                    int targetLeft = LayoutLeftSplit > 0 ? LayoutLeftSplit : 320;
-                    if (targetLeft > 380 || targetLeft < 180) targetLeft = 320;
-                    SetSplitterDistance(_leftSplit, targetLeft);
+                    // Give Animations UO 3D ~2x its previous height (~440px+ or 44% of column height)
+                    // while keeping Models tree (top) and Loaded meshes (bottom) comfortably readable.
+                    int loadedH = Math.Max(140, Math.Min(210, (int)(leftH * 0.18f)));
+                    targetAnim = Math.Max(440, (int)(leftH * 0.44f));
+                    int maxAnim = Math.Max(220, leftH - 220 - loadedH - _leftSplit.SplitterWidth);
+                    if (targetAnim > maxAnim) targetAnim = maxAnim;
+                    targetLeft = Math.Max(200, leftH - targetAnim - loadedH - _leftSplit.SplitterWidth);
                 }
-                if (_animSplit != null)
-                {
-                    int targetAnim = LayoutAnimSplit > 0 ? LayoutAnimSplit : 420;
-                    if (targetAnim < 360) targetAnim = 420;
-                    SetSplitterDistance(_animSplit, targetAnim);
-                }
+                SetSplitterDistance(_leftSplit, targetLeft);
+                _leftSplit.PerformLayout();
+                _animSplit.PerformLayout();
+                SetSplitterDistance(_animSplit, targetAnim);
+
+                _splittersConfigured = true;
+                Log($"Layout splitters applied: main={_mainSplit.SplitterDistance}/{_mainSplit.Width}, left={_leftSplit.SplitterDistance}/{_leftSplit.Height}, anim={_animSplit.SplitterDistance}/{_animSplit.Height}");
             }
             catch { }
+            finally
+            {
+                _applyingSplitters = false;
+            }
         }
 
         private static void SetSplitterDistance(SplitContainer sc, int distance)
@@ -7969,9 +8035,12 @@ namespace UoFiddler.Plugin.Granny3D
             _camera.Pitch = 0f;
             UpdateModelInfo();
             Log($"  done meshes={_loadedMeshes.Count} refCenter={_refCenter} refScale={_refScale} camDist={_camera.Distance} vp={glControl.Width}x{glControl.Height}");
+            _showColliders = false;
+            if (chkShowColliders != null) chkShowColliders.Checked = false;
+            if (_chkColVisible != null) _chkColVisible.Checked = false;
             if (!File.Exists(autoColPath) && _loadedMeshes.Exists(m => !m.Hidden && m.BaseVertices != null && m.BaseVertices.Length > 0))
             {
-                AutoFitCapsulesToBodyMesh();
+                AutoFitCapsulesToBodyMesh(false);
             }
             if (glControl != null && glControl.IsHandleCreated) glControl.Invalidate();
         }
@@ -8064,6 +8133,9 @@ namespace UoFiddler.Plugin.Granny3D
             _camera.Distance = 5f;
             _camera.ViewFront();
             _camera.Pitch = 0f;
+            _showColliders = false;
+            if (chkShowColliders != null) chkShowColliders.Checked = false;
+            if (_chkColVisible != null) _chkColVisible.Checked = false;
             UpdateModelInfo();
             Log($"  custom character loaded: meshes={_loadedMeshes.Count} refCenter={_refCenter} refScale={_refScale}");
             // Don't recenter custom meshes - keep original coordinates to avoid breaking display
@@ -13368,14 +13440,14 @@ namespace UoFiddler.Plugin.Granny3D
                 });
             }
 
-            lstLoadedMenu.Items.Add("Assigner une Normal Map...", null, (s, a) =>
+            lstLoadedMenu.Items.Add(Localization.Tr("menu_assign_normal", "Assigner une Normal Map..."), null, (s, a) =>
             {
                 foreach (int i in idxs) AssignNormalMapToLoadedMesh(_loadedMeshes[i]);
             });
 
             if (lm.HasNormalMap && lm.NormalTextureId > 0)
             {
-                lstLoadedMenu.Items.Add("Retirer la Normal Map", null, (s, a) =>
+                lstLoadedMenu.Items.Add(Localization.Tr("menu_remove_normal", "Retirer la Normal Map"), null, (s, a) =>
                 {
                     foreach (int i in idxs) RemoveNormalMapFromLoadedMesh(_loadedMeshes[i]);
                 });
@@ -17249,7 +17321,7 @@ namespace UoFiddler.Plugin.Granny3D
         // 🎯 Auto-Fit Affûté (Sharp Anatomical Fitting):
         // Partitionne les sommets du mesh selon leur os d'influence strict et calcule le profil radial
         // affûté (94e percentile + 3mm de sécurité) pour épouser exactement la silhouette sans créer de boule.
-        private void AutoFitCapsulesToBodyMesh()
+        private void AutoFitCapsulesToBodyMesh(bool showColliders = true)
         {
             InitColliderDefs();
             if (_loadedMeshes == null || _loadedMeshes.Count == 0)
@@ -17544,9 +17616,12 @@ namespace UoFiddler.Plugin.Granny3D
                 }
             }
 
-            _showColliders = true;
-            if (chkShowColliders != null) chkShowColliders.Checked = true;
-            if (_chkColVisible != null) _chkColVisible.Checked = true;
+            if (showColliders)
+            {
+                _showColliders = true;
+                if (chkShowColliders != null) chkShowColliders.Checked = true;
+                if (_chkColVisible != null) _chkColVisible.Checked = true;
+            }
 
             OnColliderSelectionChanged();
 
@@ -19193,12 +19268,12 @@ namespace UoFiddler.Plugin.Granny3D
 // ==================== VIEW CUBE (standard camera presets) ====================
         // A small clickable cube fixed in the corner of the editor view that rotates
         // with the camera. Clicking a face snaps the camera to that standard view:
-        // the character faces +Y, so +Y = DEVANT, -X = GAUCHE, +Z = HAUT, etc.
+        // the character faces -Y, so -Y = DEVANT, -X = GAUCHE, +Z = HAUT, etc.
 
         private static readonly Vector3[] ViewCubeFaceNormals =
         {
-            new Vector3(0, 1, 0),    // 0 DEVANT
-            new Vector3(0, -1, 0),   // 1 DERR
+            new Vector3(0, -1, 0),   // 0 DEVANT
+            new Vector3(0, 1, 0),    // 1 DERR
             new Vector3(-1, 0, 0),   // 2 GAUCHE
             new Vector3(1, 0, 0),    // 3 DROIT
             new Vector3(0, 0, 1),    // 4 HAUT
@@ -19213,8 +19288,8 @@ namespace UoFiddler.Plugin.Granny3D
         {
             switch (f)
             {
-                case 0: u = new Vector3(-1, 0, 0); v = new Vector3(0, 0, 1); break;  // +Y DEVANT
-                case 1: u = new Vector3(1, 0, 0); v = new Vector3(0, 0, 1); break;   // -Y DERR
+                case 0: u = new Vector3(1, 0, 0); v = new Vector3(0, 0, 1); break;   // -Y DEVANT
+                case 1: u = new Vector3(-1, 0, 0); v = new Vector3(0, 0, 1); break;  // +Y DERR
                 case 2: u = new Vector3(0, -1, 0); v = new Vector3(0, 0, 1); break;  // -X GAUCHE
                 case 3: u = new Vector3(0, 1, 0); v = new Vector3(0, 0, 1); break;   // +X DROIT
                 case 4: u = new Vector3(1, 0, 0); v = new Vector3(0, 1, 0); break;   // +Z HAUT
@@ -19238,8 +19313,8 @@ namespace UoFiddler.Plugin.Granny3D
                 // labels read upright.
                 float vTop = row * 0.5f, vBot = (row + 1) * 0.5f;
                 var ps = new[] { n - u - v, n + u - v, n + u + v, n - u + v };
-                // Labels were mirroring left/right, so map the small-u vertex to the large U.
-                var uu = new[] { uR, uL, uL, uR };
+                // u points screen-right when viewed from outside -> small-u is uL, large-u is uR.
+                var uu = new[] { uL, uR, uR, uL };
                 var vv = new[] { vBot, vBot, vTop, vTop };
                 int[] tri = { 0, 1, 2, 0, 2, 3 };
                 foreach (int i in tri)
@@ -19368,7 +19443,8 @@ namespace UoFiddler.Plugin.Granny3D
             // the 1/(2*cubeHalf) factor maps it to ±0.5 in NDC so all faces stay inside
             // the [-1,1] depth range while keeping distinct depths for the depth test.
             Matrix4 t = Matrix4.CreateTranslation(cornerX + half, cornerY + half, 0f);
-            Matrix4 pixelToNdc = Matrix4.CreateScale(2f / vw, 2f / vh, 1f / (2f * cubeHalf))
+            // Negate Z so OpenGL view-space +Z (closer to eye) maps to smaller NDC Z (wins GL_LESS depth test).
+            Matrix4 pixelToNdc = Matrix4.CreateScale(2f / vw, 2f / vh, -1f / (2f * cubeHalf))
                                * Matrix4.CreateTranslation(-1f, -1f, 0f);
             return rot * s * t * pixelToNdc;
         }
@@ -21284,20 +21360,20 @@ void main(){
             applyMixamoItem.Font = new Font(glContextMenu.Font, FontStyle.Bold);
             glContextMenu.Items.Add(applyMixamoItem);
 
-            glContextMenu.Items.Add("Importer un Character Mixamo (FBX)...", null, BtnImportModel_Click);
+            glContextMenu.Items.Add(Localization.Tr("menu_import_mixamo", "Importer un Character Mixamo (FBX)..."), null, BtnImportModel_Click);
             glContextMenu.Items.Add(Localization.Tr("menu_import_full_set", "📦 Charger Full set externe..."), null, BtnImportFullSet_Click);
-            glContextMenu.Items.Add("Importer une animation FBX Mixamo...", null, BtnImportAnim_Click);
+            glContextMenu.Items.Add(Localization.Tr("menu_import_anim", "Importer une animation FBX Mixamo..."), null, BtnImportAnim_Click);
             glContextMenu.Items.Add(new ToolStripSeparator());
 
             if (!string.IsNullOrEmpty(_currentModelPath))
             {
-                glContextMenu.Items.Add("Assigner / Modifier les textures...", null, (s, a) =>
+                glContextMenu.Items.Add(Localization.Tr("menu_manage_textures", "Assigner / Modifier les textures..."), null, (s, a) =>
                 {
                     OpenTextureManagerForModel(_currentModelPath);
                 });
             }
 
-            glContextMenu.Items.Add("Recentrer la caméra", null, (s, a) =>
+            glContextMenu.Items.Add(Localization.Tr("menu_center_camera", "Recentrer la caméra"), null, (s, a) =>
             {
                 _camera.Target = Vector3.Zero;
                 _camera.Distance = 5f;
@@ -21306,18 +21382,18 @@ void main(){
                 glControl.Invalidate();
             });
 
-            var vuesMenu = new ToolStripMenuItem("Vues standard");
-            vuesMenu.DropDownItems.Add("Devant", null, (s, a) => { _camera.ViewFront(); glControl.Invalidate(); });
-            vuesMenu.DropDownItems.Add("Derrière", null, (s, a) => { _camera.ViewBack(); glControl.Invalidate(); });
-            vuesMenu.DropDownItems.Add("Gauche", null, (s, a) => { _camera.ViewLeft(); glControl.Invalidate(); });
-            vuesMenu.DropDownItems.Add("Droite", null, (s, a) => { _camera.ViewRight(); glControl.Invalidate(); });
-            vuesMenu.DropDownItems.Add("Dessus", null, (s, a) => { _camera.ViewTop(); glControl.Invalidate(); });
-            vuesMenu.DropDownItems.Add("Dessous", null, (s, a) => { _camera.ViewBottom(); glControl.Invalidate(); });
-            vuesMenu.DropDownItems.Add("Isométrique", null, (s, a) => { _camera.ViewIso(); glControl.Invalidate(); });
+            var vuesMenu = new ToolStripMenuItem(Localization.Tr("menu_std_views", "Vues standard"));
+            vuesMenu.DropDownItems.Add(Localization.Tr("view_front", "Devant"), null, (s, a) => { _camera.ViewFront(); glControl.Invalidate(); });
+            vuesMenu.DropDownItems.Add(Localization.Tr("view_back", "Derrière"), null, (s, a) => { _camera.ViewBack(); glControl.Invalidate(); });
+            vuesMenu.DropDownItems.Add(Localization.Tr("view_left", "Gauche"), null, (s, a) => { _camera.ViewLeft(); glControl.Invalidate(); });
+            vuesMenu.DropDownItems.Add(Localization.Tr("view_right", "Droite"), null, (s, a) => { _camera.ViewRight(); glControl.Invalidate(); });
+            vuesMenu.DropDownItems.Add(Localization.Tr("view_top", "Dessus"), null, (s, a) => { _camera.ViewTop(); glControl.Invalidate(); });
+            vuesMenu.DropDownItems.Add(Localization.Tr("view_bottom", "Dessous"), null, (s, a) => { _camera.ViewBottom(); glControl.Invalidate(); });
+            vuesMenu.DropDownItems.Add(Localization.Tr("view_iso", "Isométrique"), null, (s, a) => { _camera.ViewIso(); glControl.Invalidate(); });
             glContextMenu.Items.Add(vuesMenu);
 
-            glContextMenu.Items.Add("Réinitialiser la pose (Stop)", null, BtnStop_Click);
-            glContextMenu.Items.Add("T-Pose", null, BtnTPose_Click);
+            glContextMenu.Items.Add(Localization.Tr("menu_reset_pose", "Réinitialiser la pose (Stop)"), null, BtnStop_Click);
+            glContextMenu.Items.Add(Localization.Tr("btn_tpose", "T-Pose"), null, BtnTPose_Click);
 
             if (_loadedMeshes.Count > 0)
             {
@@ -21821,9 +21897,12 @@ void main(){
             // Persist the current panel layout so it is restored on next open.
             try
             {
-                if (_mainSplit != null) LayoutMainSplit = _mainSplit.SplitterDistance;
-                if (_leftSplit != null) LayoutLeftSplit = _leftSplit.SplitterDistance;
-                if (_animSplit != null) LayoutAnimSplit = _animSplit.SplitterDistance;
+                if (_splittersConfigured)
+                {
+                    if (_mainSplit != null) LayoutMainSplit = _mainSplit.SplitterDistance;
+                    if (_leftSplit != null) LayoutLeftSplit = _leftSplit.SplitterDistance;
+                    if (_animSplit != null) LayoutAnimSplit = _animSplit.SplitterDistance;
+                }
                 SaveSettings();
             }
             catch { }

@@ -90,7 +90,7 @@ namespace UoFiddler.Plugin.Granny3D
             _allDisplay = (allDisplay != null && allDisplay.Count == _allSources.Count)
                 ? allDisplay : new List<string>(_allNames);
 
-            Text = "Export .vd — mapping des animations";
+            Text = Localization.Tr("vd_title", "Export .vd — mapping des animations");
             ClientSize = new Size(1120, 680);
             MinimumSize = new Size(1000, 520);
             StartPosition = FormStartPosition.CenterParent;
@@ -102,7 +102,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             var top = new Panel { Dock = DockStyle.Top, Height = 138, Padding = new Padding(8) };
 
-            top.Controls.Add(new Label { Text = "Cible (type UO) :", Location = new Point(8, 10), Width = 110, ForeColor = Color.Gainsboro });
+            top.Controls.Add(new Label { Text = Localization.Tr("vd_lbl_target", "Cible (type UO) :"), Location = new Point(8, 10), Width = 110, ForeColor = Color.Gainsboro });
             _cmbTarget = new ComboBox
             {
                 Location = new Point(120, 6),
@@ -124,7 +124,7 @@ namespace UoFiddler.Plugin.Granny3D
             // to pre-fill the action mapping slots using its animation set.
             _btnChooseMap = new Button
             {
-                Text = "Choose map…",
+                Text = Localization.Tr("vd_btn_choose_map", "Choose map…"),
                 Location = new Point(322, 5),
                 Width = 135,
                 Height = 26,
@@ -139,7 +139,7 @@ namespace UoFiddler.Plugin.Granny3D
             // folders (other creatures, imported .anim...), not just the model's folder.
             _btnAll = new Button
             {
-                Text = "ALL anim (tout)",
+                Text = Localization.Tr("vd_btn_all_anim", "ALL anim (tout)"),
                 Location = new Point(462, 5),
                 Width = 130,
                 Height = 26,
@@ -150,16 +150,18 @@ namespace UoFiddler.Plugin.Granny3D
             _btnAll.Click += (s, e) => ToggleAllSources();
             top.Controls.Add(_btnAll);
 
-            top.Controls.Add(new Label { Text = "Images/s :", Location = new Point(8, 42), Width = 65, ForeColor = Color.Gray });
+            top.Controls.Add(new Label { Text = Localization.Tr("vd_lbl_fps", "Images/s :"), Location = new Point(8, 42), Width = 65, ForeColor = Color.Gray });
             _nudFps = new NumericUpDown { Location = new Point(74, 38), Width = 50, Minimum = 2, Maximum = 30, Value = 10, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle };
             top.Controls.Add(_nudFps);
 
-            top.Controls.Add(new Label { Text = "Perso px :", Location = new Point(132, 42), Width = 65, ForeColor = Color.Gray });
+            top.Controls.Add(new Label { Text = Localization.Tr("vd_lbl_size", "Perso px :"), Location = new Point(132, 42), Width = 65, ForeColor = Color.Gray });
             _nudSize = new NumericUpDown { Location = new Point(198, 38), Width = 55, Minimum = 0, Maximum = 512, Increment = 16, Value = 0, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.FixedSingle };
             _nudSize.ValueChanged += (s, e) => UpdatePreview();
             top.Controls.Add(_nudSize);
 
-            string offYLabel = cameraOffY != 0 ? $"Ajust. Y ({cameraOffY:+0;-0}) :" : "Ajust. Y px :";
+            string offYLabel = cameraOffY != 0
+                ? Localization.TrFmt("vd_lbl_off_y_cam_fmt", "Ajust. Y ({0:+0;-0}) :", cameraOffY)
+                : Localization.Tr("vd_lbl_off_y", "Ajust. Y px :");
             var lblOffY = new Label { Text = offYLabel, Location = new Point(255, 42), Width = 95, ForeColor = Color.Gray };
             top.Controls.Add(lblOffY);
 
@@ -179,12 +181,13 @@ namespace UoFiddler.Plugin.Granny3D
             top.Controls.Add(_nudOffY);
 
             var tt = new ToolTip();
-            tt.SetToolTip(lblOffY, $"Décalage caméra Y de {cameraOffY:+0;-0} px déjà intégré automatiquement depuis le rendu UO.\nCe champ permet un ajustement fin supplémentaire.");
-            tt.SetToolTip(_nudOffY, $"Décalage caméra Y de {cameraOffY:+0;-0} px déjà intégré automatiquement depuis le rendu UO.\nCe champ permet un ajustement fin supplémentaire.");
+            string offYTip = Localization.TrFmt("vd_tip_off_y_fmt", "Décalage caméra Y de {0:+0;-0} px déjà intégré automatiquement depuis le rendu UO.\nCe champ permet un ajustement fin supplémentaire.", cameraOffY);
+            tt.SetToolTip(lblOffY, offYTip);
+            tt.SetToolTip(_nudOffY, offYTip);
 
             var btnMountZ = new Button
             {
-                Text = "Z montures =",
+                Text = Localization.Tr("vd_btn_mount_z", "Z montures ="),
                 Location = new Point(410, 37),
                 Width = 92,
                 Height = 26,
@@ -235,7 +238,7 @@ namespace UoFiddler.Plugin.Granny3D
             // Row 3: Save / Load / Reset / Clear mapping
             var btnSaveMap = new Button
             {
-                Text = "💾 Sauver mapping…",
+                Text = Localization.Tr("vd_btn_save_map", "💾 Sauver mapping…"),
                 Location = new Point(8, 71),
                 Width = 145,
                 Height = 26,
@@ -248,7 +251,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             var btnLoadMap = new Button
             {
-                Text = "📂 Charger mapping…",
+                Text = Localization.Tr("vd_btn_load_map", "📂 Charger mapping…"),
                 Location = new Point(159, 71),
                 Width = 145,
                 Height = 26,
@@ -261,7 +264,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             var btnResetMap = new Button
             {
-                Text = "↺ Réinit. mapping",
+                Text = Localization.Tr("vd_btn_reset_map", "↺ Réinit. mapping"),
                 Location = new Point(310, 71),
                 Width = 140,
                 Height = 26,
@@ -274,7 +277,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             var btnClearAll = new Button
             {
-                Text = "🗑 Vider tout",
+                Text = Localization.Tr("vd_btn_clear_all", "🗑 Vider tout"),
                 Location = new Point(456, 71),
                 Width = 95,
                 Height = 26,
@@ -286,7 +289,7 @@ namespace UoFiddler.Plugin.Granny3D
             top.Controls.Add(btnClearAll);
 
             // Row 4: MUL reference animation to copy frame counts
-            top.Controls.Add(new Label { Text = "Frames réf. UO :", Location = new Point(8, 105), Width = 108, ForeColor = Color.Gainsboro });
+            top.Controls.Add(new Label { Text = Localization.Tr("vd_lbl_mul_frames", "Frames réf. UO :"), Location = new Point(8, 105), Width = 108, ForeColor = Color.Gainsboro });
             _cmbMulMob = new ComboBox
             {
                 Location = new Point(120, 101),
@@ -329,7 +332,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             _btnApplyMulFrames = new Button
             {
-                Text = "⚡ Copier frames UO",
+                Text = Localization.Tr("vd_btn_copy_mul_frames", "⚡ Copier frames UO"),
                 Location = new Point(438, 100),
                 Width = 140,
                 Height = 26,
@@ -342,7 +345,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             _btnResetFramesAuto = new Button
             {
-                Text = "↺ Tout en Auto",
+                Text = Localization.Tr("vd_btn_reset_auto", "↺ Tout en Auto"),
                 Location = new Point(584, 100),
                 Width = 110,
                 Height = 26,
@@ -353,18 +356,18 @@ namespace UoFiddler.Plugin.Granny3D
             _btnResetFramesAuto.Click += (s, e) => ResetAllFramesAuto();
             top.Controls.Add(_btnResetFramesAuto);
 
-            tt.SetToolTip(_cmbMulMob, "Sélectionnez un monstre/animal/humain UO pour pré-remplir le nombre de frames de chaque action depuis les MUL.");
-            tt.SetToolTip(_nudBodyId, "Body ID de l'animation UO (ex: 1 = Ogre, 9 = Démon, 23 = Loup, 400 = Humain).");
-            tt.SetToolTip(_btnApplyMulFrames, "Copie le nombre de frames de ce monstre UO dans la colonne Frames.");
-            tt.SetToolTip(_btnResetFramesAuto, "Réinitialise toutes les frames en mode Auto (durée × FPS).");
+            tt.SetToolTip(_cmbMulMob, Localization.Tr("vd_tip_mul_mob", "Sélectionnez un monstre/animal/humain UO pour pré-remplir le nombre de frames de chaque action depuis les MUL."));
+            tt.SetToolTip(_nudBodyId, Localization.Tr("vd_tip_body_id", "Body ID de l'animation UO (ex: 1 = Ogre, 9 = Démon, 23 = Loup, 400 = Humain)."));
+            tt.SetToolTip(_btnApplyMulFrames, Localization.Tr("vd_tip_apply_mul", "Copie le nombre de frames de ce monstre UO dans la colonne Frames."));
+            tt.SetToolTip(_btnResetFramesAuto, Localization.Tr("vd_tip_reset_auto", "Réinitialise toutes les frames en mode Auto (durée × FPS)."));
 
             var hdr = new Panel { Dock = DockStyle.Top, Height = 22, BackColor = Color.FromArgb(32, 32, 35), Padding = new Padding(8, 2, 8, 2) };
-            hdr.Controls.Add(new Label { Text = "Action", Location = new Point(14, 4), Width = 130, ForeColor = Color.DarkGray, Font = new Font(Font.FontFamily, 8.25f, FontStyle.Bold) });
-            hdr.Controls.Add(new Label { Text = "Animation source", Location = new Point(156, 4), Width = 250, ForeColor = Color.DarkGray, Font = new Font(Font.FontFamily, 8.25f, FontStyle.Bold) });
-            hdr.Controls.Add(new Label { Text = "Décalage 3D X", Location = new Point(426, 4), Width = 74, ForeColor = Color.DarkGray, Font = new Font(Font.FontFamily, 8f, FontStyle.Bold) });
-            hdr.Controls.Add(new Label { Text = "Décalage 3D Y", Location = new Point(502, 4), Width = 74, ForeColor = Color.DarkGray, Font = new Font(Font.FontFamily, 8f, FontStyle.Bold) });
-            hdr.Controls.Add(new Label { Text = "Décalage 3D Z", Location = new Point(578, 4), Width = 74, ForeColor = Color.DarkGray, Font = new Font(Font.FontFamily, 8f, FontStyle.Bold) });
-            hdr.Controls.Add(new Label { Text = "Frames", Location = new Point(660, 4), Width = 64, ForeColor = Color.DarkGray, Font = new Font(Font.FontFamily, 8f, FontStyle.Bold) });
+            hdr.Controls.Add(new Label { Text = Localization.Tr("vd_col_action", "Action"), Location = new Point(14, 4), Width = 130, ForeColor = Color.DarkGray, Font = new Font(Font.FontFamily, 8.25f, FontStyle.Bold) });
+            hdr.Controls.Add(new Label { Text = Localization.Tr("vd_col_source", "Animation source"), Location = new Point(156, 4), Width = 250, ForeColor = Color.DarkGray, Font = new Font(Font.FontFamily, 8.25f, FontStyle.Bold) });
+            hdr.Controls.Add(new Label { Text = Localization.Tr("vd_col_off_x", "Décalage 3D X"), Location = new Point(426, 4), Width = 74, ForeColor = Color.DarkGray, Font = new Font(Font.FontFamily, 8f, FontStyle.Bold) });
+            hdr.Controls.Add(new Label { Text = Localization.Tr("vd_col_off_y", "Décalage 3D Y"), Location = new Point(502, 4), Width = 74, ForeColor = Color.DarkGray, Font = new Font(Font.FontFamily, 8f, FontStyle.Bold) });
+            hdr.Controls.Add(new Label { Text = Localization.Tr("vd_col_off_z", "Décalage 3D Z"), Location = new Point(578, 4), Width = 74, ForeColor = Color.DarkGray, Font = new Font(Font.FontFamily, 8f, FontStyle.Bold) });
+            hdr.Controls.Add(new Label { Text = Localization.Tr("vd_col_frames", "Frames"), Location = new Point(660, 4), Width = 64, ForeColor = Color.DarkGray, Font = new Font(Font.FontFamily, 8f, FontStyle.Bold) });
 
             _rows = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(8) };
 
@@ -380,8 +383,8 @@ namespace UoFiddler.Plugin.Granny3D
             BuildPreviewControls(_pnlPreview, exportModeTitle, cutoutInfo, hasCutoutWarning, cutoutWarningText);
 
             var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, Height = 46, Padding = new Padding(8) };
-            var ok = new Button { Text = "Exporter", Width = 100, Height = 28, BackColor = Color.FromArgb(70, 90, 70), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
-            var cancel = new Button { Text = "Annuler", Width = 100, Height = 28, BackColor = Color.FromArgb(60, 60, 62), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
+            var ok = new Button { Text = Localization.Tr("vd_btn_export", "Exporter"), Width = 100, Height = 28, BackColor = Color.FromArgb(70, 90, 70), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
+            var cancel = new Button { Text = Localization.Tr("cancel", "Annuler"), Width = 100, Height = 28, BackColor = Color.FromArgb(60, 60, 62), ForeColor = Color.Gainsboro, FlatStyle = FlatStyle.Flat };
             ok.Click += (s, e) => { Target = _cmbTarget.SelectedItem as VdTargetDef; DialogResult = DialogResult.OK; };
             cancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; };
             bottom.Controls.Add(ok);
@@ -407,7 +410,7 @@ namespace UoFiddler.Plugin.Granny3D
         {
             var lblTitle = new Label
             {
-                Text = "Aperçu du rendu final",
+                Text = Localization.Tr("vd_preview_title", "Aperçu du rendu final"),
                 Location = new Point(8, 6),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
@@ -417,7 +420,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             var lblBadge = new Label
             {
-                Text = modeTitle ?? "Rendu complet (.vd)",
+                Text = modeTitle ?? Localization.Tr("vd_preview_full", "Rendu complet (.vd)"),
                 Location = new Point(8, 28),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 8.25f, FontStyle.Bold),
@@ -427,7 +430,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             var lblActionPick = new Label
             {
-                Text = "Action à prévisualiser :",
+                Text = Localization.Tr("vd_preview_action", "Action à prévisualiser :"),
                 Location = new Point(8, 50),
                 AutoSize = true,
                 ForeColor = Color.DarkGray
@@ -465,14 +468,20 @@ namespace UoFiddler.Plugin.Granny3D
             // Direction selector: 5 buttons [0: Sud] [1: S-O] [2: Ouest] [3: N-O] [4: Nord]
             var lblDir = new Label
             {
-                Text = "Angle UO (direction) :",
+                Text = Localization.Tr("vd_preview_dir", "Angle UO (direction) :"),
                 Location = new Point(8, 364),
                 AutoSize = true,
                 ForeColor = Color.DarkGray
             };
             pnl.Controls.Add(lblDir);
 
-            string[] dirNames = { "0: Sud", "1: S-O", "2: Ouest", "3: N-O", "4: Nord" };
+            string[] dirNames = {
+                Localization.Tr("vd_dir_0", "0: Sud"),
+                Localization.Tr("vd_dir_1", "1: S-O"),
+                Localization.Tr("vd_dir_2", "2: Ouest"),
+                Localization.Tr("vd_dir_3", "3: N-O"),
+                Localization.Tr("vd_dir_4", "4: Nord")
+            };
             _btnDirs = new Button[5];
             int btnW = 63;
             int btnH = 24;
@@ -1205,7 +1214,7 @@ namespace UoFiddler.Plugin.Granny3D
         {
             using var sfd = new SaveFileDialog
             {
-                Title = "Sauvegarder le mapping d'animations",
+                Title = Localization.Tr("vd_dlg_save_title", "Sauvegarder le mapping d'animations"),
                 Filter = "Mapping VD (*.vdmap;*.json)|*.vdmap;*.json|Tous les fichiers (*.*)|*.*",
                 DefaultExt = "vdmap",
                 FileName = $"mapping_{Normalize(_cmbTarget.SelectedItem?.ToString() ?? "anim")}.vdmap"
@@ -1266,7 +1275,7 @@ namespace UoFiddler.Plugin.Granny3D
         {
             using var ofd = new OpenFileDialog
             {
-                Title = "Charger un mapping d'animations",
+                Title = Localization.Tr("vd_dlg_load_title", "Charger un mapping d'animations"),
                 Filter = "Mapping VD (*.vdmap;*.json)|*.vdmap;*.json|Tous les fichiers (*.*)|*.*",
                 DefaultExt = "vdmap"
             };

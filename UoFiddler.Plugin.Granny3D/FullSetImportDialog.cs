@@ -122,7 +122,7 @@ namespace UoFiddler.Plugin.Granny3D
         }
         private void InitializeComponent()
         {
-            Text = "📦 Importer un Full Set Externe (Modèle 3D + Animations)";
+            Text = Localization.Tr("fs_title", "📦 Importer un Full Set Externe (Modèle 3D + Animations)");
             Size = new Size(1280, 840);
             MinimumSize = new Size(1000, 680);
             StartPosition = FormStartPosition.CenterParent;
@@ -141,14 +141,14 @@ namespace UoFiddler.Plugin.Granny3D
             // Section 1: Source Folder & Files
             var grpSource = new GroupBox
             {
-                Text = "1. Dossier & Modèle Source",
+                Text = Localization.Tr("fs_grp_source", "1. Dossier & Modèle Source"),
                 Dock = DockStyle.Top,
                 Height = 160,
                 ForeColor = Color.FromArgb(230, 200, 110),
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
                 Padding = new Padding(8)
             };
-            var lblFolder = new Label { Text = "Dossier source :", Location = new Point(8, 22), AutoSize = true, ForeColor = Color.Gainsboro, Font = new Font("Segoe UI", 8.5F) };
+            var lblFolder = new Label { Text = Localization.Tr("fs_lbl_folder", "Dossier source :"), Location = new Point(8, 22), AutoSize = true, ForeColor = Color.Gainsboro, Font = new Font("Segoe UI", 8.5F) };
             txtSourceDir = new TextBox { Location = new Point(8, 40), Width = 310, BackColor = Color.FromArgb(24, 24, 26), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 8.5F) };
             txtSourceDir.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) ScanSourceFolder(txtSourceDir.Text.Trim()); };
             var btnBrowse = new Button
@@ -170,7 +170,7 @@ namespace UoFiddler.Plugin.Granny3D
                     ScanSourceFolder(fbd.SelectedPath);
                 }
             };
-            var lblModel = new Label { Text = "Fichier Modèle / Rig :", Location = new Point(8, 68), AutoSize = true, ForeColor = Color.Gainsboro, Font = new Font("Segoe UI", 8.5F) };
+            var lblModel = new Label { Text = Localization.Tr("fs_lbl_model", "Fichier Modèle / Rig :"), Location = new Point(8, 68), AutoSize = true, ForeColor = Color.Gainsboro, Font = new Font("Segoe UI", 8.5F) };
             cmbModelFile = new ComboBox
             {
                 Location = new Point(8, 86),
@@ -185,13 +185,13 @@ namespace UoFiddler.Plugin.Granny3D
                 if (cmbModelFile.SelectedItem is string path && File.Exists(path))
                     LoadSelectedModel(path);
             };
-            var lblName = new Label { Text = "Nom de la créature :", Location = new Point(8, 114), AutoSize = true, ForeColor = Color.Gainsboro, Font = new Font("Segoe UI", 8.5F) };
+            var lblName = new Label { Text = Localization.Tr("fs_lbl_name", "Nom de la créature :"), Location = new Point(8, 114), AutoSize = true, ForeColor = Color.Gainsboro, Font = new Font("Segoe UI", 8.5F) };
             txtCreatureName = new TextBox { Location = new Point(140, 112), Width = 264, BackColor = Color.FromArgb(24, 24, 26), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 8.5F) };
             grpSource.Controls.AddRange(new Control[] { lblFolder, txtSourceDir, btnBrowse, lblModel, cmbModelFile, lblName, txtCreatureName });
             // Section 2: World Orientation & Transform
             var grpTransform = new GroupBox
             {
-                Text = "2. Orientation Monde & Échelle (repère UO : +Y avant, +Z haut)",
+                Text = Localization.Tr("fs_grp_transform", "2. Orientation Monde & Échelle (repère UO : +Y avant, +Z haut)"),
                 Dock = DockStyle.Top,
                 Height = 220,
                 ForeColor = Color.FromArgb(120, 190, 255),
@@ -229,7 +229,7 @@ namespace UoFiddler.Plugin.Granny3D
             var btnPresetFlip = CreateMiniBtn("Flip 90° X", 315, 80, () => { nudPitch.Value = 90; }, 88);
             yPos += 30;
             // Scale
-            var lblScale = new Label { Text = "Échelle :", Location = new Point(8, yPos + 3), AutoSize = true, ForeColor = Color.Gainsboro, Font = new Font("Segoe UI", 8.5F) };
+            var lblScale = new Label { Text = Localization.Tr("fs_lbl_scale", "Échelle :"), Location = new Point(8, yPos + 3), AutoSize = true, ForeColor = Color.Gainsboro, Font = new Font("Segoe UI", 8.5F) };
             nudScale = CreateNud(0.0001m, 1000m, 1.0m, 4);
             nudScale.Location = new Point(100, yPos);
             nudScale.Increment = 0.05m;
@@ -246,8 +246,8 @@ namespace UoFiddler.Plugin.Granny3D
             nudOffZ.ValueChanged += (s, e) => OnTransformChanged();
             nudOffX = CreateNud(-500, 500, 0, 3);
             nudOffY = CreateNud(-500, 500, 0, 3);
-            var btnDropGround = CreateMiniBtn("🐾 Poser au sol (Z=0)", 175, yPos, AlignToGround, 130);
-            var btnCenter = CreateMiniBtn("🎯 Centrer XY", 310, yPos, CenterXY, 93);
+            var btnDropGround = CreateMiniBtn(Localization.Tr("fs_btn_ground", "🐾 Poser au sol (Z=0)"), 175, yPos, AlignToGround, 130);
+            var btnCenter = CreateMiniBtn(Localization.Tr("fs_btn_center", "🎯 Centrer XY"), 310, yPos, CenterXY, 93);
             grpTransform.Controls.AddRange(new Control[]
             {
                 lblYaw, nudYaw, btnYawM90, btnYawP90, btnYaw180,
@@ -260,7 +260,7 @@ namespace UoFiddler.Plugin.Granny3D
             // Section 3: Animations List
             var grpAnims = new GroupBox
             {
-                Text = "3. Animations Détectées",
+                Text = Localization.Tr("fs_grp_anims", "3. Animations Détectées"),
                 Dock = DockStyle.Fill,
                 ForeColor = Color.FromArgb(140, 225, 140),
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
@@ -269,7 +269,7 @@ namespace UoFiddler.Plugin.Granny3D
             var pnlAnimBtns = new Panel { Dock = DockStyle.Top, Height = 28 };
             var btnCheckAll = new Button
             {
-                Text = "Tout cocher",
+                Text = Localization.Tr("fs_btn_check_all", "Tout cocher"),
                 Location = new Point(0, 2),
                 Size = new Size(95, 24),
                 BackColor = Color.FromArgb(45, 45, 50),
@@ -280,7 +280,7 @@ namespace UoFiddler.Plugin.Granny3D
             btnCheckAll.Click += (s, e) => SetAllAnimChecked(true);
             var btnUncheckAll = new Button
             {
-                Text = "Tout décocher",
+                Text = Localization.Tr("fs_btn_uncheck_all", "Tout décocher"),
                 Location = new Point(100, 2),
                 Size = new Size(95, 24),
                 BackColor = Color.FromArgb(45, 45, 50),
@@ -313,7 +313,7 @@ namespace UoFiddler.Plugin.Granny3D
             // Import Button at bottom of sidebar
             btnValidate = new Button
             {
-                Text = "🚀 Valider et Importer le Full Set",
+                Text = Localization.Tr("fs_btn_validate", "🚀 Valider et Importer le Full Set"),
                 Dock = DockStyle.Bottom,
                 Height = 44,
                 BackColor = Color.FromArgb(40, 110, 60),
@@ -337,7 +337,7 @@ namespace UoFiddler.Plugin.Granny3D
                 Padding = new Padding(6)
             };
             // Row 1: Animation controls
-            var lblAnim = new Label { Text = "🎬 Test Animation :", Location = new Point(8, 8), AutoSize = true, ForeColor = Color.Gold, Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
+            var lblAnim = new Label { Text = Localization.Tr("fs_lbl_anim_test", "🎬 Test Animation :"), Location = new Point(8, 8), AutoSize = true, ForeColor = Color.Gold, Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
             cmbPreviewAnim = new ComboBox
             {
                 Location = new Point(130, 6),
@@ -370,12 +370,12 @@ namespace UoFiddler.Plugin.Granny3D
             };
             trackScrubber.Scroll += (s, e) => OnScrubberScroll();
             lblTime = new Label { Text = "0.00s / 0.00s", Location = new Point(630, 9), AutoSize = true, ForeColor = Color.Gainsboro, Font = new Font("Segoe UI", 8.5F) };
-            chkLoop = new CheckBox { Text = "Boucle", Location = new Point(730, 9), AutoSize = true, Checked = true, ForeColor = Color.Gainsboro, Font = new Font("Segoe UI", 8.5F) };
+            chkLoop = new CheckBox { Text = Localization.Tr("fs_chk_loop", "Boucle"), Location = new Point(730, 9), AutoSize = true, Checked = true, ForeColor = Color.Gainsboro, Font = new Font("Segoe UI", 8.5F) };
             // Row 2: Camera View presets
-            var lblViews = new Label { Text = "🎥 Vues Caméra :", Location = new Point(8, 41), AutoSize = true, ForeColor = Color.FromArgb(120, 190, 255), Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
+            var lblViews = new Label { Text = Localization.Tr("fs_lbl_views", "🎥 Vues Caméra :"), Location = new Point(8, 41), AutoSize = true, ForeColor = Color.FromArgb(120, 190, 255), Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
             var btnViewFront = new Button
             {
-                Text = "👤 Vue de Face (Devant)",
+                Text = Localization.Tr("fs_btn_front", "👤 Vue de Face (Devant)"),
                 Location = new Point(130, 37),
                 Size = new Size(160, 27),
                 BackColor = Color.FromArgb(30, 95, 80),
@@ -387,7 +387,7 @@ namespace UoFiddler.Plugin.Granny3D
             btnViewFront.Click += (s, e) => ViewFront();
             var btnViewIso = new Button
             {
-                Text = "🔄 Vue Iso (UO)",
+                Text = Localization.Tr("fs_btn_iso", "🔄 Vue Iso (UO)"),
                 Location = new Point(296, 37),
                 Size = new Size(110, 27),
                 BackColor = Color.FromArgb(45, 55, 70),
@@ -398,7 +398,7 @@ namespace UoFiddler.Plugin.Granny3D
             btnViewIso.Click += (s, e) => ViewIso();
             var btnViewSide = new Button
             {
-                Text = "◀ Profil",
+                Text = Localization.Tr("fs_btn_side", "◀ Profil"),
                 Location = new Point(412, 37),
                 Size = new Size(80, 27),
                 BackColor = Color.FromArgb(45, 45, 50),
@@ -409,7 +409,7 @@ namespace UoFiddler.Plugin.Granny3D
             btnViewSide.Click += (s, e) => ViewRight();
             var btnViewTop = new Button
             {
-                Text = "🔝 Dessus",
+                Text = Localization.Tr("fs_btn_top", "🔝 Dessus"),
                 Location = new Point(498, 37),
                 Size = new Size(80, 27),
                 BackColor = Color.FromArgb(45, 45, 50),
@@ -420,7 +420,7 @@ namespace UoFiddler.Plugin.Granny3D
             btnViewTop.Click += (s, e) => ViewTop();
             var btnResetCam = new Button
             {
-                Text = "🎥 Reset",
+                Text = Localization.Tr("fs_btn_reset_cam", "🎥 Reset"),
                 Location = new Point(584, 37),
                 Size = new Size(76, 27),
                 BackColor = Color.FromArgb(45, 45, 50),
@@ -431,7 +431,7 @@ namespace UoFiddler.Plugin.Granny3D
             btnResetCam.Click += (s, e) => ResetCamera();
             var lblHelp = new Label
             {
-                Text = "💡 En 'Vue de Face', la tête de la créature doit regarder l'écran !",
+                Text = Localization.Tr("fs_lbl_help", "💡 En 'Vue de Face', la tête de la créature doit regarder l'écran !"),
                 Location = new Point(668, 42),
                 AutoSize = true,
                 ForeColor = Color.FromArgb(180, 220, 255),
@@ -516,7 +516,7 @@ namespace UoFiddler.Plugin.Granny3D
             }
             if (allFiles.Count == 0)
             {
-                lblAnimCount.Text = "Aucun fichier 3D trouvé.";
+                lblAnimCount.Text = Localization.Tr("fs_no_3d", "Aucun fichier 3D trouvé.");
                 return;
             }
             // Detect candidate model files vs animation clips
@@ -573,7 +573,7 @@ namespace UoFiddler.Plugin.Granny3D
                     PostProcessSteps.GenerateNormals);
                 if (_rawModelScene == null || _rawModelScene.MeshCount == 0)
                 {
-                    MessageBox.Show(this, "Impossible de charger le modèle 3D ou aucun mesh trouvé.", "Erreur", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(this, Localization.Tr("fs_err_load_model", "Impossible de charger le modèle 3D ou aucun mesh trouvé."), Localization.Tr("error", "Erreur"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
                 // Auto-detect unit scale: if bounding height > 50 -> cm (0.01), if > 500 -> mm (0.001)
@@ -600,7 +600,7 @@ namespace UoFiddler.Plugin.Granny3D
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, $"Erreur de lecture du modèle : {ex.Message}", "Erreur", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, Localization.TrFmt("fs_err_read_model_fmt", "Erreur de lecture du modèle : {0}", ex.Message), Localization.Tr("error", "Erreur"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
             {
@@ -610,7 +610,7 @@ namespace UoFiddler.Plugin.Granny3D
         private void PopulatePreviewAnimCombo()
         {
             cmbPreviewAnim.Items.Clear();
-            cmbPreviewAnim.Items.Add("[Pose de repos]");
+            cmbPreviewAnim.Items.Add(Localization.Tr("fs_rest_pose_item", "[Pose de repos]"));
             // Check if model scene has embedded animations
             if (_rawModelScene != null && _rawModelScene.AnimationCount > 0)
             {
@@ -635,7 +635,7 @@ namespace UoFiddler.Plugin.Granny3D
             if (idx <= 0)
             {
                 _activePreviewAnim = null;
-                lblTime.Text = "Pose de repos";
+                lblTime.Text = Localization.Tr("fs_rest_pose", "Pose de repos");
                 trackScrubber.Value = 0;
                 glControl?.Invalidate();
                 return;
@@ -1027,7 +1027,7 @@ namespace UoFiddler.Plugin.Granny3D
         }
         private void UpdateAnimCountLabel()
         {
-            lblAnimCount.Text = $"{clbAnimations.CheckedItems.Count} / {clbAnimations.Items.Count} sélectionnées";
+            lblAnimCount.Text = Localization.TrFmt("fs_selected_count_fmt", "{0} / {1} sélectionnées", clbAnimations.CheckedItems.Count, clbAnimations.Items.Count);
         }
         // ==================== GL RENDERING & TIMING ====================
         private void OnAnimTick()
@@ -1623,13 +1623,13 @@ void main() {
         {
             if (string.IsNullOrEmpty(_currentModelPath) || !File.Exists(_currentModelPath) || _rawModelScene == null)
             {
-                MessageBox.Show(this, "Veuillez d'abord sélectionner un fichier modèle 3D valide.", "Erreur", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, Localization.Tr("fs_err_select_model", "Veuillez d'abord sélectionner un fichier modèle 3D valide."), Localization.Tr("error", "Erreur"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             string creatureName = txtCreatureName.Text.Trim();
             if (string.IsNullOrEmpty(creatureName))
             {
-                MessageBox.Show(this, "Veuillez saisir un nom pour la créature (ex: Labrador).", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, Localization.Tr("fs_err_enter_name", "Veuillez saisir un nom pour la créature (ex: Labrador)."), Localization.Tr("validation", "Validation"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             string targetOthers = Path.Combine(_basePath, "Others");
@@ -1645,13 +1645,13 @@ void main() {
                 var model = BuildExportModel(userTransform, targetOthers, creatureName, out var rawNodeTransforms);
                 if (model == null || model.Parts.Count == 0)
                 {
-                    MessageBox.Show(this, "Échec de création du modèle .char.", "Erreur", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(this, Localization.Tr("fs_err_create_char", "Échec de création du modèle .char."), Localization.Tr("error", "Erreur"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return;
                 }
                 bool charSaved = GrannyModelFile.Save(model, outCharPath);
                 if (!charSaved)
                 {
-                    MessageBox.Show(this, $"Impossible de sauvegarder le fichier :\n{outCharPath}", "Erreur d'écriture", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(this, Localization.TrFmt("fs_err_write_fmt", "Impossible de sauvegarder le fichier :\n{0}", outCharPath), Localization.Tr("err_write", "Erreur d'écriture"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return;
                 }
                 // 2. Export checked animations (.anim)
@@ -1683,7 +1683,7 @@ void main() {
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, $"Erreur lors de l'exportation : {ex.Message}\n{ex}", "Erreur", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, Localization.TrFmt("fs_err_export_fmt", "Erreur lors de l'exportation : {0}\n{1}", ex.Message, ex), Localization.Tr("error", "Erreur"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
             {

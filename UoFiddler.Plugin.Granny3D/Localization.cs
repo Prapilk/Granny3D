@@ -2,12 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using System.Windows.Forms;
 
 namespace UoFiddler.Plugin.Granny3D
 {
     public static class Localization
     {
         private static readonly Dictionary<string, string> Strings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly List<(WeakReference<Control> Ctrl, string Key, string DefaultText)> BoundControls = new();
         public static string CurrentLanguage { get; private set; } = "fr";
 
         public static event Action? LanguageChanged;
@@ -22,12 +24,16 @@ namespace UoFiddler.Plugin.Granny3D
         {
             if (string.IsNullOrWhiteSpace(lang)) lang = "fr";
             lang = lang.Trim().ToLowerInvariant();
-            if (lang != "en" && lang != "fr") lang = "fr";
+            string jsonPath = FindLanguageFile(lang);
+            if (!File.Exists(jsonPath) && lang != "en" && lang != "fr")
+            {
+                lang = "fr";
+                jsonPath = FindLanguageFile(lang);
+            }
 
             CurrentLanguage = lang;
             Strings.Clear();
 
-            string jsonPath = FindLanguageFile(lang);
             if (File.Exists(jsonPath))
             {
                 try
@@ -45,7 +51,38 @@ namespace UoFiddler.Plugin.Granny3D
                 catch { }
             }
 
+            RefreshBoundControls();
             LanguageChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// Lie un contrôle WinForms à une clé de traduction pour qu'il soit traduit immédiatement
+        /// ET mis à jour automatiquement lors d'un changement de langue (sans fuite mémoire grâce à WeakReference).
+        /// </summary>
+        public static T Bind<T>(T control, string key, string defaultText) where T : Control
+        {
+            if (control == null) return control!;
+            control.Text = Tr(key, defaultText);
+            BoundControls.Add((new WeakReference<Control>(control), key, defaultText));
+            return control;
+        }
+
+        private static void RefreshBoundControls()
+        {
+            for (int i = BoundControls.Count - 1; i >= 0; i--)
+            {
+                var (wr, key, defText) = BoundControls[i];
+                if (!wr.TryGetTarget(out var ctrl) || ctrl.IsDisposed)
+                {
+                    BoundControls.RemoveAt(i);
+                    continue;
+                }
+                try
+                {
+                    ctrl.Text = Tr(key, defText);
+                }
+                catch { }
+            }
         }
 
         public static string Tr(string key, string? defaultText = null)

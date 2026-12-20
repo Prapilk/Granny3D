@@ -628,7 +628,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             var lblRadius = new Label
             {
-                Text = "Rayon :",
+                Text = Localization.Tr("rig_brush_radius", "Rayon :"),
                 ForeColor = Color.Gainsboro,
                 AutoSize = true,
                 Font = new Font("Segoe UI", 8.5F, FontStyle.Regular),
@@ -650,7 +650,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             var lblPower = new Label
             {
-                Text = "Force :",
+                Text = Localization.Tr("rig_brush_strength", "Force :"),
                 ForeColor = Color.Gainsboro,
                 AutoSize = true,
                 Font = new Font("Segoe UI", 8.5F, FontStyle.Regular),
@@ -672,7 +672,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             chkBrushMirror = new CheckBox
             {
-                Text = "⮃ Symétrie X",
+                Text = Localization.Tr("rig_brush_sym_x", "⮃ Symétrie X"),
                 Checked = true,
                 ForeColor = Color.SkyBlue,
                 AutoSize = true,
@@ -682,7 +682,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             lblBrushBone = new Label
             {
-                Text = "🦴 Os: (Sélectionnez une croix)",
+                Text = Localization.Tr("rig_brush_bone_none", "🦴 Os: (Sélectionnez une croix)"),
                 ForeColor = Color.PaleGreen,
                 AutoSize = true,
                 Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
@@ -702,7 +702,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             btnBrushPipette = new Button
             {
-                Text = "💧 Pipette (Alt+Clic)",
+                Text = Localization.Tr("rig_brush_pipette", "💧 Pipette (Alt+Clic)"),
                 AutoSize = true,
                 BackColor = Color.FromArgb(35, 35, 45),
                 ForeColor = Color.Cyan,
@@ -867,7 +867,7 @@ namespace UoFiddler.Plugin.Granny3D
             };
             var lblTarget = new Label
             {
-                Text = "Cible active :",
+                Text = Localization.Tr("rig_lbl_active_target", "Cible active :"),
                 AutoSize = true,
                 ForeColor = Color.Gold,
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
@@ -875,9 +875,9 @@ namespace UoFiddler.Plugin.Granny3D
             };
             pnlTargetMode.Controls.Add(lblTarget);
 
-            btnTargetMesh = new Button { Text = "👤 Modèle (Mesh)", Height = 28, AutoSize = true, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 9F, FontStyle.Bold), Margin = new Padding(2, 2, 4, 2) };
-            btnTargetSkeleton = new Button { Text = "🦴 Squelette", Height = 28, AutoSize = true, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 9F, FontStyle.Bold), Margin = new Padding(2, 2, 4, 2) };
-            btnTargetBoth = new Button { Text = "🔗 Modèle + Squelette", Height = 28, AutoSize = true, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 9F, FontStyle.Bold), Margin = new Padding(2, 2, 4, 2) };
+            btnTargetMesh = new Button { Text = Localization.Tr("rig_btn_target_mesh", "👤 Modèle (Mesh)"), Height = 28, AutoSize = true, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 9F, FontStyle.Bold), Margin = new Padding(2, 2, 4, 2) };
+            btnTargetSkeleton = new Button { Text = Localization.Tr("rig_btn_target_skel", "🦴 Squelette"), Height = 28, AutoSize = true, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 9F, FontStyle.Bold), Margin = new Padding(2, 2, 4, 2) };
+            btnTargetBoth = new Button { Text = Localization.Tr("rig_btn_target_both", "🔗 Modèle + Squelette"), Height = 28, AutoSize = true, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 9F, FontStyle.Bold), Margin = new Padding(2, 2, 4, 2) };
 
             btnTargetMesh.Click += (s, e) => SetTransformTarget(RigTransformTarget.Mesh);
             btnTargetSkeleton.Click += (s, e) => SetTransformTarget(RigTransformTarget.Skeleton);
@@ -985,7 +985,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             var btnReplaceWithTargetSkel = new Button
             {
-                Text = "⚠️ Remplacer rig existant",
+                Text = Localization.Tr("rig_chk_replace_rig", "⚠️ Remplacer rig existant"),
                 Location = new Point(455, 48),
                 Size = new Size(200, 24),
                 BackColor = Color.FromArgb(65, 38, 42),
@@ -1010,7 +1010,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             lblSkeletonName = new Label
             {
-                Text = "Squelette actif : Homme (H_Male_Lod2.grn)",
+                Text = Localization.Tr("rig_lbl_skel_male", "Squelette actif : Homme (H_Male_Lod2.grn)"),
                 Location = new Point(15, 50),
                 Size = new Size(430, 20),
                 ForeColor = Color.LightGreen,
@@ -1030,7 +1030,7 @@ namespace UoFiddler.Plugin.Granny3D
                     }
                     else
                     {
-                        lblSkeletonName.Text = "Squelette actif : Homme (H_Male_Lod2.grn)";
+                        lblSkeletonName.Text = Localization.Tr("rig_lbl_skel_male", "Squelette actif : Homme (H_Male_Lod2.grn)");
                         OnSkeletonChanged(false);
                     }
                 }
@@ -1048,7 +1048,7 @@ namespace UoFiddler.Plugin.Granny3D
                     }
                     else
                     {
-                        lblSkeletonName.Text = "Squelette actif : Femme (H_Female_Lod2.grn)";
+                        lblSkeletonName.Text = Localization.Tr("rig_lbl_skel_female", "Squelette actif : Femme (H_Female_Lod2.grn)");
                         OnSkeletonChanged(true);
                     }
                 }
@@ -1093,7 +1093,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             chkShowGhostSkeleton = new CheckBox
             {
-                Text = "👻 Squelette Cible Fantôme (Morphing/Aimantation)",
+                Text = Localization.Tr("rig_grp_ghost", "👻 Squelette Cible Fantôme (Morphing/Aimantation)"),
                 Checked = true,
                 Location = new Point(15, 126),
                 AutoSize = true,
@@ -1150,7 +1150,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             var btnSnapGhost = new Button
             {
-                Text = "🧲 Aimanter tout sur le squelette fantôme",
+                Text = Localization.Tr("rig_btn_snap_all", "🧲 Aimanter tout sur le squelette fantôme"),
                 AutoSize = true,
                 Height = 28,
                 BackColor = Color.FromArgb(20, 110, 75),
@@ -1163,7 +1163,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             var btnSnapSelected = new Button
             {
-                Text = "🎯 Aimanter os actif",
+                Text = Localization.Tr("rig_btn_snap_one", "🎯 Aimanter os actif"),
                 AutoSize = true,
                 Height = 28,
                 BackColor = Color.FromArgb(40, 75, 120),
@@ -1177,7 +1177,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             var btnFreezeMorphing = new Button
             {
-                Text = "💾 Figer la pose déformée",
+                Text = Localization.Tr("rig_btn_freeze_deform", "💾 Figer la pose déformée"),
                 AutoSize = true,
                 Height = 28,
                 BackColor = Color.FromArgb(90, 45, 110),
@@ -1191,7 +1191,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             var btnResetPoseMorph = new Button
             {
-                Text = "↩ Pose d'origine",
+                Text = Localization.Tr("rig_btn_orig_pose", "↩ Pose d'origine"),
                 AutoSize = true,
                 Height = 28,
                 BackColor = Color.FromArgb(80, 45, 45),
@@ -1219,7 +1219,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             chkLiveDeform = new CheckBox
             {
-                Text = "🔄 Déformer le maillage avec les os (Morphing en direct)",
+                Text = Localization.Tr("rig_chk_live_deform", "🔄 Déformer le maillage avec les os (Morphing en direct)"),
                 Checked = false,
                 AutoSize = true,
                 ForeColor = Color.FromArgb(255, 215, 0),
@@ -1244,7 +1244,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             chkMagnetSnap = new CheckBox
             {
-                Text = "🧲 Aimantation active (Snap 6cm)",
+                Text = Localization.Tr("rig_chk_snap_active", "🧲 Aimantation active (Snap 6cm)"),
                 Checked = true,
                 AutoSize = true,
                 ForeColor = Color.PaleGreen,
@@ -1255,7 +1255,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             chkShowGhostBody = new CheckBox
             {
-                Text = "👻 Corps cible 3D (Ghost)",
+                Text = Localization.Tr("rig_chk_ghost_body", "👻 Corps cible 3D (Ghost)"),
                 Checked = true,
                 AutoSize = true,
                 ForeColor = Color.SkyBlue,
@@ -1274,7 +1274,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             lblAdaptTip = new Label
             {
-                Text = "💡 Déplacez ou aimantez les os : le maillage suit en direct et s'adapte au squelette cible !",
+                Text = Localization.Tr("rig_lbl_adapt_tip", "💡 Déplacez ou aimantez les os : le maillage suit en direct et s'adapte au squelette cible !"),
                 Dock = DockStyle.Top,
                 Height = 22,
                 ForeColor = Color.LightYellow,
@@ -1476,7 +1476,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             var btnSelectAll = new Button
             {
-                Text = "🦴 Tout le squelette",
+                Text = Localization.Tr("rig_btn_all_skel", "🦴 Tout le squelette"),
                 Location = new Point(330, 2),
                 Size = new Size(130, 26),
                 BackColor = Color.FromArgb(30, 80, 130),
@@ -1489,7 +1489,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             var btnDeselectAll = new Button
             {
-                Text = "◻ Aucun",
+                Text = Localization.Tr("rig_btn_none_skel", "◻ Aucun"),
                 Location = new Point(466, 2),
                 Size = new Size(70, 26),
                 BackColor = Color.FromArgb(45, 45, 50),
@@ -4439,7 +4439,7 @@ namespace UoFiddler.Plugin.Granny3D
         {
             using var ofd = new OpenFileDialog
             {
-                Title = "Choisir une Action / Animation pour tester le Rig",
+                Title = Localization.Tr("rig_dlg_choose_anim", "Choisir une Action / Animation pour tester le Rig"),
                 Filter = "Toutes les Animations (*.anim;*.grn;*.fbx)|*.anim;*.grn;*.fbx|Animations Retarget UO (*.anim)|*.anim|Animations Granny UO (*.grn)|*.grn|Animations FBX (*.fbx)|*.fbx|Tous les fichiers (*.*)|*.*",
                 InitialDirectory = Directory.Exists(_outFolder) ? _outFolder : _basePath
             };
@@ -6739,7 +6739,7 @@ namespace UoFiddler.Plugin.Granny3D
         {
             using var ofd = new OpenFileDialog
             {
-                Title = "Sélectionner un modèle 3D pour le Rigging UO",
+                Title = Localization.Tr("rig_dlg_choose_model", "Sélectionner un modèle 3D pour le Rigging UO"),
                 Filter = "Modèles 3D (*.fbx;*.glb;*.gltf;*.obj;*.char;*.grn;*.dae)|*.fbx;*.glb;*.gltf;*.obj;*.char;*.grn;*.dae|GLB/glTF (*.glb;*.gltf)|*.glb;*.gltf|FBX (*.fbx)|*.fbx|OBJ (*.obj)|*.obj|Character UO (*.char)|*.char|Granny (*.grn)|*.grn|Tous (*.*)|*.*",
                 InitialDirectory = !string.IsNullOrEmpty(_currentModelPath) ? Path.GetDirectoryName(_currentModelPath) : _outFolder
             };
@@ -9429,7 +9429,7 @@ void main() {
 
                 using var sfd = new SaveFileDialog
                 {
-                    Title = "Sauvegarder le gabarit de repères de rig",
+                    Title = Localization.Tr("rig_dlg_save_tpl", "Sauvegarder le gabarit de repères de rig"),
                     InitialDirectory = presetsDir,
                     Filter = "Gabarit Rig JSON (*.json)|*.json",
                     FileName = (!string.IsNullOrEmpty(_currentModelPath) ? Path.GetFileNameWithoutExtension(_currentModelPath) : "RigTemplate") + "_rig.json"
@@ -9503,7 +9503,7 @@ void main() {
 
                 using var ofd = new OpenFileDialog
                 {
-                    Title = "Charger un gabarit de repères de rig",
+                    Title = Localization.Tr("rig_dlg_load_tpl", "Charger un gabarit de repères de rig"),
                     InitialDirectory = presetsDir,
                     Filter = "Gabarit Rig JSON (*.json)|*.json|Tous les fichiers (*.*)|*.*"
                 };
@@ -9653,12 +9653,12 @@ void main() {
             if (bIdx >= 0 && _previewModel != null && bIdx < _previewModel.Bones.Count)
             {
                 string name = _previewModel.Bones[bIdx].Name;
-                lblBrushBone.Text = $"🦴 Os : {name}";
+                lblBrushBone.Text = Localization.TrFmt("rig_brush_bone_fmt", "🦴 Os : {0}", name);
                 lblBrushBone.ForeColor = Color.PaleGreen;
             }
             else
             {
-                lblBrushBone.Text = "🦴 Os : (Sélectionnez une croix)";
+                lblBrushBone.Text = Localization.Tr("rig_brush_bone_none", "🦴 Os : (Sélectionnez une croix)");
                 lblBrushBone.ForeColor = Color.OrangeRed;
             }
         }

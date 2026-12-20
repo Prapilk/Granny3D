@@ -208,7 +208,7 @@ namespace UoFiddler.Plugin.Granny3D
             var colNormal = new DataGridViewTextBoxColumn
             {
                 Name = "colNormal",
-                HeaderText = "Normal Map",
+                HeaderText = Localization.Tr("tex_col_normal", "Normal Map"),
                 Width = 150,
                 ReadOnly = true
             };
@@ -217,7 +217,7 @@ namespace UoFiddler.Plugin.Granny3D
             {
                 Name = "colBrowseNormal",
                 HeaderText = "",
-                Text = "Normal...",
+                Text = Localization.Tr("tex_col_normal_btn", "Normal..."),
                 UseColumnTextForButtonValue = true,
                 Width = 76,
                 FlatStyle = FlatStyle.Flat
@@ -363,8 +363,8 @@ namespace UoFiddler.Plugin.Granny3D
             for (int i = 0; i < _model.Parts.Count; i++)
             {
                 var part = _model.Parts[i];
-                string texDisplay = !string.IsNullOrEmpty(part.TextureName) ? part.TextureName : "(Aucune texture)";
-                string nrmDisplay = !string.IsNullOrEmpty(part.NormalMapName) ? part.NormalMapName : "(Aucune)";
+                string texDisplay = !string.IsNullOrEmpty(part.TextureName) ? part.TextureName : Localization.Tr("tex_none", "(Aucune texture)");
+                string nrmDisplay = !string.IsNullOrEmpty(part.NormalMapName) ? part.NormalMapName : Localization.Tr("tex_normal_none", "(Aucune)");
                 int rowIndex = _dgv.Rows.Add(
                     string.IsNullOrEmpty(part.Name) ? $"Mesh_{i + 1}" : part.Name,
                     string.IsNullOrEmpty(part.MaterialName) ? "-" : part.MaterialName,
@@ -423,14 +423,14 @@ namespace UoFiddler.Plugin.Granny3D
             string initDir = (!string.IsNullOrEmpty(_initialFbxDir) && Directory.Exists(_initialFbxDir)) ? _initialFbxDir : _othersFolder;
             using var ofd = new OpenFileDialog
             {
-                Title = $"Choisir une Normal Map pour '{part.Name}'",
-                Filter = "Images (*.png;*.jpg;*.jpeg;*.tga;*.bmp)|*.png;*.jpg;*.jpeg;*.tga;*.bmp|Tous les fichiers (*.*)|*.*",
+                Title = Localization.TrFmt("tex_choose_normal_fmt", "Choisir une Normal Map pour '{0}'", part.Name),
+                Filter = "Images (*.png;*.jpg;*.jpeg;*.tga;*.bmp)|*.png;*.jpg;*.jpeg;*.tga;*.bmp|*.*|*.*",
                 InitialDirectory = initDir
             };
             if (ofd.ShowDialog(this) != DialogResult.OK || !File.Exists(ofd.FileName)) return;
 
             _pendingNormalPaths[partIdx] = ofd.FileName;
-            _dgv.Rows[rowIndex].Cells["colNormal"].Value = Path.GetFileName(ofd.FileName) + " (En attente)";
+            _dgv.Rows[rowIndex].Cells["colNormal"].Value = Path.GetFileName(ofd.FileName) + " " + Localization.Tr("tex_pending_short", "(En attente)");
             _dgv.Rows[rowIndex].DefaultCellStyle.ForeColor = Color.LightSkyBlue;
             UpdatePreviewForPath(ofd.FileName);
         }
@@ -438,7 +438,7 @@ namespace UoFiddler.Plugin.Granny3D
         private void ClearNormalForPart(int rowIndex, int partIdx)
         {
             _pendingNormalPaths[partIdx] = string.Empty;
-            _dgv.Rows[rowIndex].Cells["colNormal"].Value = "(Aucune - En attente)";
+            _dgv.Rows[rowIndex].Cells["colNormal"].Value = Localization.Tr("tex_normal_none_pending", "(Aucune - En attente)");
             _dgv.Rows[rowIndex].DefaultCellStyle.ForeColor = Color.LightCoral;
         }
 
@@ -455,8 +455,8 @@ namespace UoFiddler.Plugin.Granny3D
 
             using var ofd = new OpenFileDialog
             {
-                Title = $"Choisir une texture BaseColor / Diffuse pour '{part.Name}'",
-                Filter = "Textures & Modèles 3D (*.png;*.jpg;*.tga;*.bmp;*.dds;*.fbx;*.glb;*.gltf)|*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.dds;*.fbx;*.glb;*.gltf|Images (*.png;*.jpg;*.tga;*.bmp)|*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.dds|Modèles 3D (*.fbx;*.glb;*.gltf)|*.fbx;*.glb;*.gltf|Tous les fichiers (*.*)|*.*",
+                Title = Localization.TrFmt("tex_choose_diffuse_fmt", "Choisir une texture BaseColor / Diffuse pour '{0}'", part.Name),
+                Filter = "Textures & 3D (*.png;*.jpg;*.tga;*.bmp;*.dds;*.fbx;*.glb;*.gltf)|*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.dds;*.fbx;*.glb;*.gltf|Images (*.png;*.jpg;*.tga;*.bmp)|*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.dds|3D (*.fbx;*.glb;*.gltf)|*.fbx;*.glb;*.gltf|*.*|*.*",
                 InitialDirectory = initDir
             };
 
@@ -563,16 +563,16 @@ namespace UoFiddler.Plugin.Granny3D
             }
 
             _invalidateGlFunc?.Invoke();
-            string targetName = (selectedPartIdx >= 0) ? $"'{_model.Parts[selectedPartIdx].Name}'" : "toutes les pièces";
-            MessageBox.Show(this, $"Coordonnées UV (V) inversées pour {targetName} ({flippedCount} pièce(s)).\nCliquez sur 'Appliquer et Enregistrer' pour enregistrer définitivement dans le fichier .char.", "Inversion UV", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            string targetName = (selectedPartIdx >= 0) ? $"'{_model.Parts[selectedPartIdx].Name}'" : Localization.Tr("tex_all_parts", "toutes les pièces");
+            MessageBox.Show(this, Localization.TrFmt("tex_msg_flip_v_fmt", "Coordonnées UV (V) inversées pour {0} ({1} pièce(s)).\nCliquez sur 'Appliquer et Enregistrer' pour enregistrer définitivement dans le fichier .char.", targetName, flippedCount), Localization.Tr("tex_title_flip_v", "Inversion UV"), MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void BtnExtractFbx_Click(object? sender, EventArgs e)
         {
             using var ofd = new OpenFileDialog
             {
-                Title = "Sélectionner un fichier FBX / GLB pour extraire ses textures",
-                Filter = "Modèles 3D (*.fbx;*.glb;*.gltf)|*.fbx;*.glb;*.gltf|Fichiers FBX (*.fbx)|*.fbx|Fichiers GLB (*.glb)|*.glb|Tous les fichiers (*.*)|*.*",
+                Title = Localization.Tr("tex_title_extract_fbx", "Sélectionner un fichier FBX / GLB pour extraire ses textures"),
+                Filter = "3D (*.fbx;*.glb;*.gltf)|*.fbx;*.glb;*.gltf|FBX (*.fbx)|*.fbx|GLB (*.glb)|*.glb|*.*|*.*",
                 InitialDirectory = !string.IsNullOrEmpty(_initialFbxDir) && Directory.Exists(_initialFbxDir) ? _initialFbxDir : string.Empty
             };
 
@@ -732,7 +732,7 @@ namespace UoFiddler.Plugin.Granny3D
 
             if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
             {
-                _lblPreviewInfo.Text = "Aucune texture assignée";
+                _lblPreviewInfo.Text = Localization.Tr("tex_no_assigned", "Aucune texture assignée");
                 return;
             }
 
@@ -746,12 +746,12 @@ namespace UoFiddler.Plugin.Granny3D
                 }
                 else
                 {
-                    _lblPreviewInfo.Text = $"{Path.GetFileName(filePath)}\n(Aperçu non supporté)";
+                    _lblPreviewInfo.Text = $"{Path.GetFileName(filePath)}\n" + Localization.Tr("tex_preview_unsupported", "(Aperçu non supporté)");
                 }
             }
             catch (Exception ex)
             {
-                _lblPreviewInfo.Text = $"Erreur aperçu :\n{ex.Message}";
+                _lblPreviewInfo.Text = Localization.TrFmt("tex_preview_error_fmt", "Erreur aperçu :\n{0}", ex.Message);
             }
         }
 
@@ -840,7 +840,7 @@ namespace UoFiddler.Plugin.Granny3D
                     // Réenregistre le fichier .char
                     if (!GrannyModelFile.Save(_model, _charPath))
                     {
-                        MessageBox.Show("Impossible d'enregistrer le fichier .char.", "Erreur", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        MessageBox.Show(Localization.Tr("tex_err_save_char", "Impossible d'enregistrer le fichier .char."), Localization.Tr("error", "Erreur"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                         return;
                     }
 
@@ -920,7 +920,7 @@ namespace UoFiddler.Plugin.Granny3D
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Erreur lors de l'application des textures : {ex.Message}", "Erreur", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(Localization.TrFmt("tex_err_apply_fmt", "Erreur lors de l'application des textures : {0}", ex.Message), Localization.Tr("error", "Erreur"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
     }

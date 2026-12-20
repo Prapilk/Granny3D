@@ -95,11 +95,10 @@ namespace UoFiddler.Plugin.Granny3D
 
         public override void ModifyTabPages(TabControl tabControl)
         {
-            TabPage page = new TabPage
+            TabPage page = Localization.Bind(new TabPage
             {
-                Tag = tabControl.TabCount + 1,
-                Text = "3D Viewer (.grn)"
-            };
+                Tag = tabControl.TabCount + 1
+            }, "plugin_tab_title", "3D Viewer (.grn)");
             page.Controls.Add(new Granny3DControl { Dock = DockStyle.Fill });
             tabControl.TabPages.Add(page);
         }
@@ -108,9 +107,9 @@ namespace UoFiddler.Plugin.Granny3D
         {
             ToolStripMenuItem item = new ToolStripMenuItem
             {
-                Text = "3D Viewer Options"
+                Text = Localization.Tr("plugin_menu_options", "3D Viewer Options")
             };
-            item.Click += (sender, e) => { MessageBox.Show("Granny 3D Plugin Loaded!"); };
+            item.Click += (sender, e) => { MessageBox.Show(Localization.Tr("plugin_msg_loaded", "Plugin Granny 3D chargé !")); };
             toolStrip.DropDownItems.Add(item);
         }
     }
