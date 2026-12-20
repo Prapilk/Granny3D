@@ -12,6 +12,16 @@ using OpenTK.Graphics.OpenGL;
 using OpenTK.Mathematics;
 using OpenTK.WinForms;
 using Ultima;
+#if NET11_0_OR_GREATER
+using Ultima.Animations;
+using Ultima.Gdi;
+using Ultima.Hues;
+using UoHue = Ultima.Hues.Hue;
+using UoAnimationFrame = Ultima.Animations.AnimationFrame;
+#else
+using UoHue = Ultima.Hue;
+using UoAnimationFrame = Ultima.AnimationFrame;
+#endif
 
 namespace UoFiddler.Plugin.Granny3D
 {
@@ -941,11 +951,79 @@ namespace UoFiddler.Plugin.Granny3D
             catch { }
         }
 
+#if NET11_0_OR_GREATER
+        public static UltimaClient CurrentUltimaClient { get; set; }
+        public static UoFiddler.Controls.Classes.AppPaths Uof5AppPaths { get; set; }
+        public static UoFiddler.Controls.Classes.Settings.AppSettings Uof5AppSettings { get; set; }
+        public static UoFiddler.Controls.Classes.Settings.ProfileSettings Uof5ProfileSettings { get; set; }
+        public static UoFiddler.Controls.Classes.FileChangeTracker Uof5FileChangeTracker { get; set; }
+        public static UoFiddler.Controls.Classes.AppEvents Uof5AppEvents { get; set; }
+
+        public Granny3DControl(UltimaClient client = null)
+        {
+            if (client != null) CurrentUltimaClient = client;
+            Log("=== Granny3DControl ctor (build UOFiddler 5 / net11.0) ===");
+            InitializeComponent();
+            InitializeOpenGL();
+        }
+#else
         public Granny3DControl()
         {
             Log("=== Granny3DControl ctor (build CHAR-MULTIPART-1 alpha) ===");
             InitializeComponent();
             InitializeOpenGL();
+        }
+#endif
+
+        private static UoHue GetUoHue(int hueId)
+        {
+#if NET11_0_OR_GREATER
+            return CurrentUltimaClient?.Hues?.GetHue(hueId);
+#else
+            return Ultima.Hues.GetHue(hueId);
+#endif
+        }
+
+        private static void ApplyUoHueToBitmap(UoHue hue, Bitmap bmp, bool partialHue)
+        {
+            if (hue == null || bmp == null) return;
+#if NET11_0_OR_GREATER
+            ushort[] colors = hue.Colors;
+            if (colors == null || colors.Length < 32) return;
+            var bd = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height),
+                ImageLockMode.ReadWrite, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                unsafe
+                {
+                    byte* scan = (byte*)bd.Scan0;
+                    for (int y = 0; y < bd.Height; y++)
+                    {
+                        byte* row = scan + (long)y * bd.Stride;
+                        for (int x = 0; x < bd.Width; x++)
+                        {
+                            byte a = row[x * 4 + 3];
+                            if (a == 0) continue;
+                            int b = row[x * 4 + 0];
+                            int g = row[x * 4 + 1];
+                            int r = row[x * 4 + 2];
+                            int r5 = r >> 3;
+                            int g5 = g >> 3;
+                            int b5 = b >> 3;
+                            if (r5 == 0 && g5 == 0 && b5 == 0) continue;
+                            if (partialHue && (r5 != g5 || r5 != b5)) continue;
+                            ushort hc = colors[r5];
+                            row[x * 4 + 2] = (byte)(((hc >> 10) & 0x1F) * 255 / 31);
+                            row[x * 4 + 1] = (byte)(((hc >> 5) & 0x1F) * 255 / 31);
+                            row[x * 4 + 0] = (byte)((hc & 0x1F) * 255 / 31);
+                        }
+                    }
+                }
+            }
+            finally { bmp.UnlockBits(bd); }
+#else
+            hue.ApplyTo(bmp, partialHue);
+#endif
         }
 
         private void InitializeComponent()
@@ -1541,6 +1619,29 @@ namespace UoFiddler.Plugin.Granny3D
             {
                 try
                 {
+#if NET11_0_OR_GREATER
+                    if (CurrentUltimaClient == null || Uof5AppPaths == null || Uof5AppSettings == null ||
+                        Uof5ProfileSettings == null || Uof5FileChangeTracker == null || Uof5AppEvents == null)
+                    {
+                        Log("HuePopUpForm indisponible : services UOFiddler 5 non initialisés.");
+                        return;
+                    }
+                    using var pop = new UoFiddler.Controls.Forms.HuePopUpForm(
+                        CurrentUltimaClient,
+                        selectedHue =>
+                        {
+                            if (selectedHue >= 0 && selectedHue < 3000)
+                            {
+                                nudHue.Value = selectedHue;
+                            }
+                        },
+                        (int)nudHue.Value,
+                        Uof5AppPaths,
+                        Uof5AppSettings,
+                        Uof5ProfileSettings,
+                        Uof5FileChangeTracker,
+                        Uof5AppEvents);
+#else
                     using var pop = new UoFiddler.Controls.Forms.HuePopUpForm(selectedHue =>
                     {
                         if (selectedHue >= 0 && selectedHue < 3000)
@@ -1548,6 +1649,7 @@ namespace UoFiddler.Plugin.Granny3D
                             nudHue.Value = selectedHue;
                         }
                     }, (int)nudHue.Value);
+#endif
                     pop.ShowDialog(this);
                 }
                 catch (Exception ex)
@@ -12736,7 +12838,7 @@ namespace UoFiddler.Plugin.Granny3D
                 e.Graphics.DrawString("Original / Non teinté", font, brush, 4, 3);
                 return;
             }
-            var hue = Ultima.Hues.GetHue(hueId);
+            var hue = GetUoHue(hueId);
             if (hue == null || hue.Colors == null || hue.Colors.Length == 0) return;
 
             float stepW = (float)picHueBar.ClientSize.Width / 32f;
@@ -12760,7 +12862,7 @@ namespace UoFiddler.Plugin.Granny3D
             }
             else
             {
-                var hue = Ultima.Hues.GetHue(hueId);
+                var hue = GetUoHue(hueId);
                 string name = hue != null && !string.IsNullOrWhiteSpace(hue.Name) && hue.Name != "Null" ? hue.Name : "(Sans nom)";
                 lblHueName.Text = $"#{hueId} (0x{hueId:X3}) - {name}";
             }
@@ -12827,7 +12929,7 @@ namespace UoFiddler.Plugin.Granny3D
                 return;
             }
 
-            var hue = hueId > 0 ? Ultima.Hues.GetHue(hueId) : null;
+            var hue = hueId > 0 ? GetUoHue(hueId) : null;
 
             lm.HueId = hueId;
             lm.PartialHue = partialHue;
@@ -12877,7 +12979,7 @@ namespace UoFiddler.Plugin.Granny3D
 
                     if (hue != null)
                     {
-                        hue.ApplyTo(clone, partialHue);
+                        ApplyUoHueToBitmap(hue, clone, partialHue);
                     }
 
                     if (glControl != null && glControl.IsHandleCreated) glControl.MakeCurrent();
@@ -12903,7 +13005,7 @@ namespace UoFiddler.Plugin.Granny3D
             }
         }
 
-        private void ApplyColorToMesh(LoadedMesh lm, Ultima.Hue hue, bool desaturate)
+        private void ApplyColorToMesh(LoadedMesh lm, UoHue hue, bool desaturate)
         {
             if (hue != null)
             {
@@ -19648,16 +19750,25 @@ namespace UoFiddler.Plugin.Granny3D
                 for (int d = 0; d < 5; d++)
                 {
                     int hue = 0;
-                    Ultima.AnimationFrame[] frames =
+#if NET11_0_OR_GREATER
+                    UoAnimationFrame[] frames =
+                        CurrentUltimaClient?.Animations?.GetAnimation(_uoRefBody, _uoRefAction, d, ref hue, false, false);
+#else
+                    UoAnimationFrame[] frames =
                         Animations.GetAnimation(_uoRefBody, _uoRefAction, d, ref hue, false, false);
+#endif
                     if (frames == null || frames.Length == 0) continue;
 
                     int fi = Math.Min(_uoRefFrame, frames.Length - 1);
                     if (fi < 0) fi = 0;
-                    Ultima.AnimationFrame fr = frames[fi];
+                    UoAnimationFrame fr = frames[fi];
+#if NET11_0_OR_GREATER
+                    using Bitmap src = fr?.Image?.ToBitmap();
+                    if (src == null) continue;
+#else
                     if (fr == null || fr.Bitmap == null) continue;
-
                     Bitmap src = fr.Bitmap;
+#endif
                     Bitmap argb = src.PixelFormat == System.Drawing.Imaging.PixelFormat.Format32bppArgb
                         ? new Bitmap(src)
                         : src.Clone(new Rectangle(0, 0, src.Width, src.Height),

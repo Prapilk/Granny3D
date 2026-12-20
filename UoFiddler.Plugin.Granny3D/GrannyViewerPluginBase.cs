@@ -5,7 +5,13 @@ using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using System.Windows.Forms;
 using UoFiddler.Controls.Plugin;
+#if NET11_0_OR_GREATER
+using Ultima;
+using UoFiddler.Controls.Classes;
+using UoFiddler.Controls.Classes.Settings;
+#else
 using UoFiddler.Controls.Plugin.Interfaces;
+#endif
 
 namespace UoFiddler.Plugin.Granny3D
 {
@@ -80,12 +86,44 @@ namespace UoFiddler.Plugin.Granny3D
         public override string Name { get; } = "Granny 3D Viewer";
         public override string Description { get; } = "Visualise les modèles et animations 3D (.grn) d'UO3D.";
         public override string Author { get; } = "Antigravity";
-        public override string Version { get; } = "1.0.0";
+        public override string Version { get; } = "1.3.0";
+#if NET11_0_OR_GREATER
+        private readonly UltimaClient _client;
+        private readonly AppPaths _appPaths;
+        private readonly AppSettings _appSettings;
+        private readonly ProfileSettings _profileSettings;
+        private readonly FileChangeTracker _fileChangeTracker;
+        private readonly AppEvents _appEvents;
+
+        public GrannyViewerPluginBase(
+            UltimaClient client,
+            AppPaths appPaths,
+            AppSettings appSettings,
+            ProfileSettings profileSettings,
+            FileChangeTracker fileChangeTracker,
+            AppEvents appEvents)
+        {
+            _client = client;
+            _appPaths = appPaths;
+            _appSettings = appSettings;
+            _profileSettings = profileSettings;
+            _fileChangeTracker = fileChangeTracker;
+            _appEvents = appEvents;
+        }
+#else
         public override IPluginHost Host { get; set; }
+#endif
 
         public override void Initialize()
         {
-            // Initialisation si nécessaire
+#if NET11_0_OR_GREATER
+            Granny3DControl.CurrentUltimaClient = _client;
+            Granny3DControl.Uof5AppPaths = _appPaths;
+            Granny3DControl.Uof5AppSettings = _appSettings;
+            Granny3DControl.Uof5ProfileSettings = _profileSettings;
+            Granny3DControl.Uof5FileChangeTracker = _fileChangeTracker;
+            Granny3DControl.Uof5AppEvents = _appEvents;
+#endif
         }
 
         public override void Unload()
@@ -99,7 +137,11 @@ namespace UoFiddler.Plugin.Granny3D
             {
                 Tag = tabControl.TabCount + 1
             }, "plugin_tab_title", "3D Viewer (.grn)");
+#if NET11_0_OR_GREATER
+            page.Controls.Add(new Granny3DControl(_client) { Dock = DockStyle.Fill });
+#else
             page.Controls.Add(new Granny3DControl { Dock = DockStyle.Fill });
+#endif
             tabControl.TabPages.Add(page);
         }
 

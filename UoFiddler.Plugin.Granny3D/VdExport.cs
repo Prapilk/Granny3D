@@ -4,6 +4,11 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using Ultima;
+#if NET11_0_OR_GREATER
+using Ultima.Animations;
+using Ultima.Gdi;
+using Ultima.Imaging;
+#endif
 
 namespace UoFiddler.Plugin.Granny3D
 {
@@ -191,7 +196,15 @@ namespace UoFiddler.Plugin.Granny3D
             }
             finally { bmp.UnlockBits(src); b1555.UnlockBits(bd); }
 
+#if NET11_0_OR_GREATER
+            using (b1555)
+            {
+                var uoImg = b1555.ToUoImage(UoPixelFormat.Argb1555);
+                return new FrameEdit(uoImg, palette, centerX, centerY);
+            }
+#else
             return new FrameEdit(b1555, palette, centerX, centerY);
+#endif
         }
 
         private static byte NearestIndex(List<ushort> chosen, ushort c)

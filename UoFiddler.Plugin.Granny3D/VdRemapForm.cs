@@ -1416,9 +1416,14 @@ namespace UoFiddler.Plugin.Granny3D
             string path = null;
             try
             {
-                if (!string.IsNullOrEmpty(UoFiddler.Controls.Classes.Options.AppDataPath))
+#if NET11_0_OR_GREATER
+                string appData = Granny3DControl.Uof5AppPaths?.AppDataPath;
+#else
+                string appData = UoFiddler.Controls.Classes.Options.AppDataPath;
+#endif
+                if (!string.IsNullOrEmpty(appData))
                 {
-                    string p = Path.Combine(UoFiddler.Controls.Classes.Options.AppDataPath, "Animationlist.xml");
+                    string p = Path.Combine(appData, "Animationlist.xml");
                     if (File.Exists(p)) path = p;
                 }
             }
@@ -1526,7 +1531,11 @@ namespace UoFiddler.Plugin.Granny3D
             {
                 try
                 {
+#if NET11_0_OR_GREATER
+                    var frames = Granny3DControl.CurrentUltimaClient?.Animations?.GetAnimation(body, a, 0, ref hue, false, false);
+#else
                     var frames = Ultima.Animations.GetAnimation(body, a, 0, ref hue, false, false);
+#endif
                     if (frames != null && frames.Length > 0)
                     {
                         _nudFrames[a].Value = Math.Clamp(frames.Length, 1, 64);
